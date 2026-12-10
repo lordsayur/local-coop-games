@@ -1,0 +1,15 @@
+{
+  "name": "human-vs-chicken",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Human vs Chicken: a TypeScript web game.",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @human-vs-chicken/web",
+    "build": "npm run build -w @human-vs-chicken/web",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

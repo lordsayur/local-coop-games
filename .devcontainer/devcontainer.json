@@ -1,0 +1,16 @@
+{
+  "name": "human-vs-chicken",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:1-22-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/git:1": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers-extra/features/uv:1": {}
+  },
+  "postCreateCommand": "export PATH=$HOME/.local/bin:$PATH && npm install && curl -fsSL https://get.routeup.dev | sh && uv tool install --force --python 3.13 'graphifyy[mcp]' && uv tool install --force --python 3.13 'cocoindex-code[full]' && uv tool install --force --python 3.13 'headroom-ai[all]' && ccc init && graphify install --project",
+  "forwardPorts": [],
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint", "esbenp.prettier-vscode"]
+    }
+  }
+}

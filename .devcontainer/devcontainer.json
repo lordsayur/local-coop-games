@@ -6,7 +6,7 @@
     "ghcr.io/devcontainers/features/github-cli:1": {},
     "ghcr.io/devcontainers-extra/features/uv:1": {}
   },
-  "postCreateCommand": "export PATH=$HOME/.local/bin:$PATH && npm install && curl -fsSL https://get.routeup.dev | sh && uv tool install --force --python 3.13 'graphifyy[mcp]' && uv tool install --force --python 3.13 'cocoindex-code[full]' && uv tool install --force --python 3.13 'headroom-ai[all]' && ccc init && graphify install --project",
+  "postCreateCommand": "export PATH=$HOME/.local/bin:$PATH UV_NO_CACHE=1 UV_TORCH_BACKEND=cpu && npm install && curl -fsSL https://get.routeup.dev | sh && uv tool install --force --python 3.13 'graphifyy[mcp]' && uv tool install --force --python 3.13 'cocoindex-code[full]' && uv tool install --force --python 3.13 'headroom-ai[all]' && ccc init && graphify install --project",
   "forwardPorts": [],
   "customizations": {
     "vscode": {

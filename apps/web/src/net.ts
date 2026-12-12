@@ -122,6 +122,8 @@ export class Room {
   /** The phase changed. Games do not call this; the shell mounts a view per phase. */
   onPhase: (phase: Phase) => void = () => {};
   phase: Phase = "lobby";
+  /** False while the peer server is unreachable after startup: phones already in keep playing, new ones cannot join. */
+  online = false;
   /** Countdown seconds left while `phase === "countdown"`. */
   secs = 0;
   private countdown?: ReturnType<typeof setInterval>;
@@ -160,11 +162,17 @@ export class Room {
       const attempt = () => {
         if (this.closed) return;
         const peer = (this.peer = new Peer(`lcg-${this.code}`, peerOptions()));
-        peer.on("open", () => resolve());
+        let opened = false;
+        const setOnline = (v: boolean) => this.online !== v && ((this.online = v), this.onUpdate());
+        peer.on("open", () => (opened = true, setOnline(true), resolve()));
         peer.on("connection", (c) => this.accept(c));
         // lost the signalling server (wifi blip): new phones could not join until we re-register
-        peer.on("disconnected", () => setTimeout(() => !peer.destroyed && peer.reconnect(), 1000));
+        peer.on("disconnected", () => {
+          setOnline(false);
+          setTimeout(() => !peer.destroyed && peer.reconnect(), 1000);
+        });
         peer.on("error", (e) => {
+          if (opened && e.type !== "unavailable-id") return setOnline(false); // after startup: show it, keep retrying
           if (e.type !== "unavailable-id") return reject(e);
           peer.destroy();
           // after a reload the server may still hold our old id for a few seconds: wait it out
@@ -229,10 +237,13 @@ export class Room {
     c.on("data", (raw) => {
       const p = this.players.get(token);
       if (!p || this.conns.get(token) !== c) return;
+      if (!raw || typeof raw !== "object") return; // untrusted: a phone can send anything
       const m = raw as Msg;
       if (m.t === "in") this.onInput(p, m.d);
       else if (m.t === "name") {
-        p.name = cleanName(m.name, `Player ${p.index + 1}`);
+        const name = cleanName(m.name, `Player ${p.index + 1}`);
+        if (name === p.name) return; // no change: do not wake every phone
+        p.name = name;
         this.sync();
       } else if (m.t === "ready" && typeof m.ready === "boolean" && (this.phase === "lobby" || this.phase === "countdown")) {
         p.ready = m.ready;

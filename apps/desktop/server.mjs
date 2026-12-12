@@ -5,11 +5,22 @@ import { networkInterfaces } from "node:os";
 import express from "express";
 import { ExpressPeerServer } from "peer";
 
-/** The machine's WiFi/LAN address, which is what phones must be able to reach. */
-export const lanIp = () =>
-  Object.values(networkInterfaces())
-    .flat()
-    .find((i) => i && i.family === "IPv4" && !i.internal)?.address ?? "localhost";
+// Virtual adapters (docker, VMs, VPNs) have addresses phones cannot reach.
+const VIRTUAL = /^(docker|br-|veth|virbr|vmnet|vboxnet|tailscale|tun|tap|wg|utun|zt)/i;
+const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
+
+/**
+ * The machine's WiFi/LAN address, which is what phones must be able to reach. `LCG_HOST_IP`
+ * overrides it. Otherwise: a private-range address on a real adapter, then any non-virtual one.
+ */
+export const lanIp = () => {
+  if (process.env.LCG_HOST_IP) return process.env.LCG_HOST_IP;
+  const all = Object.entries(networkInterfaces()).flatMap(([name, list = []]) =>
+    list.filter((i) => i.family === "IPv4" && !i.internal).map((i) => ({ name, ip: i.address })),
+  );
+  const real = all.filter((a) => !VIRTUAL.test(a.name));
+  return (real.find((a) => PRIVATE.test(a.ip)) ?? real[0] ?? all.find((a) => PRIVATE.test(a.ip)) ?? all[0])?.ip ?? "localhost";
+};
 
 /** Start on `port` (falls back to any free port if it is taken). Resolves `{ port, ip, url, close }`. */
 export function start(webDir, port = 8787) {

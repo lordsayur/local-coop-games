@@ -61,7 +61,7 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
     const here = players.filter((p) => p.connected);
     const ready = here.filter((p) => p.ready).length;
     if (status.dataset.open) {
-      status.textContent = !players.length ? "Scan to join" : ph === "countdown" ? "Starting…" : `${ready}/${here.length} ready`;
+      status.textContent = !room.online ? "Peer server lost, retrying… (phones in the game keep playing)" : !players.length ? "Scan to join" : ph === "countdown" ? "Starting…" : `${ready}/${here.length} ready`;
     }
     list.replaceChildren(
       ...players.map((p) => {

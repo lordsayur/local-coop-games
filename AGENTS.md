@@ -18,7 +18,9 @@ exists.
   No backend; WebRTC data channels, PeerJS server only for the handshake.
 - `apps/web/src/games/index.ts` — the `Game` interface and registry. A game declares an
   optional `lobby` and a `play`, each a big-screen `host()` view plus a phone `controller()`
-  view (own layout). Add a game: new file in `games/`, add it to `games`; the home page lists it.
+  view (own layout). Add a game: new file in `games/`, add it to `games`; the home page lists it. Keep heavy
+  big-screen code (three.js…) in a separate `<game>-host.ts` loaded with `lazyHost` (`games/lazy.ts`),
+  so phones, which only need the controller, do not download it (`test-game.ts` is the example).
 - `apps/web/src/controls.ts` — controller kit. A game's `controller` is `controls({ sticks?, buttons? })`
   (or any `(zones, link, me) => Cleanup` filling the phone's `left`/`mid`/`right` zones). Placement is
   fixed by rule: one stick → left; stick + buttons → buttons right; two sticks → left/right, buttons
@@ -96,6 +98,9 @@ If the page looks wrong after a change, hard-reload once (Cmd+Shift+R) before de
 - TypeScript `strict`. Keep `noUnusedLocals` and `noUnusedParameters` passing.
 - Keep dependencies minimal. Prefer the platform (DOM, Canvas, Web APIs) before
   adding a library.
+- This file wins over the Claude Code Game Studios docs in `.claude/docs/` and `docs/engine-reference/`
+  where they disagree: no ADRs, GDDs, external gameplay-config files or DI layers unless asked, and
+  the version table there is a template pin, not this project's versions (see `package.json`).
 - Mark deliberate shortcuts with a `ponytail: <ceiling>, <upgrade path>` comment.
 - Never commit secrets. `.env*` is gitignored.
 - Default branch is `main`.

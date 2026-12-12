@@ -22,3 +22,5 @@ cocoindex.db
 .kilo/agent-manager.json
 .claude/settings.local.json
 CLAUDE.local.md
+# CocoIndex Code (ccc)
+/.cocoindex_code/

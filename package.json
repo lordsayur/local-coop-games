@@ -1,15 +1,15 @@
 {
-  "name": "human-vs-chicken",
+  "name": "local-coop-games",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Human vs Chicken: a TypeScript web game.",
+  "description": "Local Co-op Games: a TypeScript web app hosting several local co-op games. One machine renders the game in a browser; players join as controllers by scanning a QR code, connected directly over WebSocket.",
   "workspaces": [
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm run dev -w @human-vs-chicken/web",
-    "build": "npm run build -w @human-vs-chicken/web",
+    "dev": "npm run dev -w @local-coop-games/web",
+    "build": "npm run build -w @local-coop-games/web",
     "typecheck": "npm run typecheck --workspaces --if-present"
   }
 }

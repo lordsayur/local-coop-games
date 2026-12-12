@@ -1,6 +1,7 @@
-# Human vs Chicken
+# Local Co-op Games
 
-A web-based game written in TypeScript. Monorepo layout (npm workspaces); the
+A collection of local co-op games written in TypeScript. One machine renders the
+game in a browser; players join as controllers via QR code over WebSocket. Monorepo layout (npm workspaces); the
 app is a frontend-only Vite project for now.
 
 ## Getting started
@@ -14,12 +15,8 @@ npm run build      # typecheck + production build
 npm run typecheck  # typecheck all workspaces
 ```
 
-To view the dev server from outside the container, expose it with routeup:
-
-```bash
-routeup setup --no-bind --port 8443 --server https://edge.routeup.dev
-routeup serve human-vs-chicken --port 5173 --expose
-```
+To view the dev server from outside the container, expose it with a Cloudflare
+Tunnel (setup in `AGENTS.md`): `https://local-coop-games.lordsayur.fyi`.
 
 ## Layout
 

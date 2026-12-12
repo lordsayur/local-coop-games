@@ -1,12 +1,15 @@
-# Human vs Chicken — agent instructions
+# Local Co-op Games — agent instructions
 
 Single source of truth for every AI coding agent working in this repo. Per-agent
 files only point here.
 
 ## Project
 
-A TypeScript web game. Monorepo managed with npm workspaces. Currently only the
-frontend web app exists.
+A TypeScript web app hosting several local co-op games. One machine renders the
+game in a browser (the host screen); players join as controllers by scanning a
+QR code on their phones. Host and controllers talk directly over WebSocket.
+Monorepo managed with npm workspaces. Currently only the frontend web app
+exists.
 
 ## Layout
 
@@ -25,17 +28,22 @@ Run everything inside the devcontainer. Never install dependencies on the host.
 Prefix build and test commands with `headroom` or `snip` (see the token protocol
 below).
 
-## Exposing the dev server (routeup)
+## Exposing the dev server (Cloudflare Tunnel)
 
-Do not publish host ports. Inside the devcontainer:
+Do not publish host ports. Inside the devcontainer (state persists in the
+`local-coop-games-cloudflared` volume; the tunnel auto-starts after rebuilds
+once `~/.cloudflared/config.yml` exists). Reference: `felip-family`.
 
-```bash
-routeup setup --no-bind --port 8443 --server https://edge.routeup.dev
-routeup serve human-vs-chicken --port 5173 --expose
-```
+Setup is done (tunnel `local-coop-games`, id `991f3e4f-cb2b-4917-bf85-df75887b0314`;
+DNS CNAME created; credentials and `config.yml` seeded into the volume). After a
+rebuild the tunnel auto-starts; just run `npm run dev`. Only a deleted volume
+needs redoing: `cloudflared tunnel create local-coop-games`, then
+`cloudflared tunnel route dns -f <id> local-coop-games.lordsayur.fyi` (use the
+ID, not the name, or a stale default `config.yml` hijacks the route), and a
+`config.yml` with ingress `local-coop-games.lordsayur.fyi` -> `http://localhost:5173`.
 
-Public URL: `https://human-vs-chicken.try.routeup.dev`. See the `routeup` skill
-for details.
+Public URL: `https://local-coop-games.lordsayur.fyi`. Do not use routeup: its
+relay is blocked on this network.
 
 ## Conventions
 

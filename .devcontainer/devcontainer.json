@@ -1,12 +1,13 @@
 {
-  "name": "human-vs-chicken",
+  "name": "local-coop-games",
   "image": "mcr.microsoft.com/devcontainers/typescript-node:1-22-bookworm",
   "features": {
     "ghcr.io/devcontainers/features/git:1": {},
     "ghcr.io/devcontainers/features/github-cli:1": {},
     "ghcr.io/devcontainers-extra/features/uv:1": {}
   },
-  "postCreateCommand": "export PATH=$HOME/.local/bin:$PATH UV_NO_CACHE=1 UV_TORCH_BACKEND=cpu && npm install && curl -fsSL https://get.routeup.dev | sh && uv tool install --force --python 3.13 'graphifyy[mcp]' && uv tool install --force --python 3.13 'cocoindex-code[full]' && uv tool install --force --python 3.13 'headroom-ai[all]' && ccc init && graphify install --project",
+  "postCreateCommand": "export PATH=$HOME/.local/bin:$PATH UV_NO_CACHE=1 UV_TORCH_BACKEND=cpu && npm install && uv tool install --force --python 3.13 'graphifyy[mcp]' && uv tool install --force --python 3.13 'cocoindex-code[full]' && uv tool install --force --python 3.13 'headroom-ai[all]' && ccc init && graphify install --project && sudo chown -R node:node /home/node/.cloudflared && ARCH=$(dpkg --print-architecture) && curl -fsSL -o /tmp/cloudflared \"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${ARCH}\" && sudo install -m 0755 /tmp/cloudflared /usr/local/bin/cloudflared; if [ -f \"$HOME/.cloudflared/config.yml\" ]; then (nohup cloudflared tunnel run local-coop-games > /tmp/cf-tunnel.log 2>&1 &); else echo 'cloudflared: no config.yml yet -- see AGENTS.md'; fi",
+  "mounts": ["source=local-coop-games-cloudflared,target=/home/node/.cloudflared,type=volume"],
   "forwardPorts": [],
   "customizations": {
     "vscode": {

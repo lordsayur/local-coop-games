@@ -1,6 +1,6 @@
 {
-  "name": "Local Co-op Games",
-  "short_name": "Co-op",
+  "name": "Local Co-op Game Controller",
+  "short_name": "Local Co-op Game Controller",
   "description": "Use your phone as a controller for local co-op games.",
   "start_url": "./#/join",
   "scope": "./",

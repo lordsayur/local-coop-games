@@ -16,10 +16,11 @@
     "peer": "^1.0.2"
   },
   "devDependencies": {
-    "electron": "^39.0.0",
+    "electron": "39.8.10",
     "electron-builder": "^26.0.0"
   },
   "build": {
+    "electronVersion": "39.8.10",
     "appId": "fyi.lordsayur.localcoopgames",
     "productName": "Local Co-op Games",
     "files": ["main.mjs", "server.mjs"],

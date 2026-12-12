@@ -35,6 +35,10 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
     const made: HTMLElement[] = [];
     const cleanups: Cleanup[] = [];
     let dirty = true; // the first tick sends everything at rest
+    const flush = () => {
+      dirty = false;
+      link.send({ ...state });
+    };
     const put = (zone: HTMLElement, el: HTMLElement) => (zone.append(el), made.push(el));
 
     const stick = (id: string, keyboard: boolean) => {
@@ -110,7 +114,7 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
         const set = (down: boolean) => {
           state[def.id] = down;
           b.classList.toggle("down", down);
-          dirty = true;
+          flush(); // now, not at the next tick: a quick tap must not be lost between two ticks
         };
         b.addEventListener("pointerdown", (e) => (b.setPointerCapture(e.pointerId), set(true)));
         for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => set(false));
@@ -131,9 +135,7 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
 
     // ~30 Hz, only when something changed; releasing always sends the neutral state
     const timer = setInterval(() => {
-      if (!dirty) return;
-      dirty = false;
-      link.send({ ...state });
+      if (dirty) flush();
     }, 33);
 
     return () => {

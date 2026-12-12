@@ -49,7 +49,7 @@ try {
   // ready up: nothing starts until everyone is ready
   await alice.click(".ready");
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "1/2 ready");
-  assert.equal(await alice.textContent(".ready"), "Wait, not ready");
+  await alice.waitForFunction(() => document.querySelector(".ready")?.textContent === "Wait, not ready");
   await host.screenshot({ path: `${SHOTS}/3-lobby-1-ready.png` });
   await bob.click(".ready");
   await host.waitForSelector(".count:not([hidden])");
@@ -68,6 +68,13 @@ try {
   await host.screenshot({ path: `${SHOTS}/5-playing.png` });
   assert.equal(await host.locator(".panel").isVisible(), false, "join panel should hide during the round");
 
+  const ids = await Promise.all(phones.map((p) => p.evaluate(() => localStorage.getItem("lcg-device"))));
+  // jump: a tap on the phone's button lifts the avatar, then gravity lands it again
+  const jumper = await alice.locator(".pad-btn").boundingBox();
+  await alice.touchscreen.tap(jumper.x + jumper.width / 2, jumper.y + jumper.height / 2);
+  await host.waitForFunction((id) => window.__lcg.y(id) > 0.5, ids[0], { timeout: 2000 });
+  await host.waitForFunction((id) => window.__lcg.y(id) === 0, ids[0], { timeout: 3000 });
+
   // Stop game mid-round: back to the lobby, nobody ready
   await host.click(".stop");
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "0/2 ready");
@@ -77,11 +84,10 @@ try {
   await host.waitForSelector(".hud", { timeout: 15000 });
 
   // Alice takes 6 of the 11 coins, Bob the other 5
-  const ids = await Promise.all(phones.map((p) => p.evaluate(() => localStorage.getItem("lcg-device"))));
   const coins = await host.evaluate(() => window.__lcg.coins());
   assert.equal(coins.length, 11);
   for (const [i, c] of coins.entries()) {
-    await host.evaluate(([id, x, z]) => window.__lcg.teleport(id, x, z), [ids[i < 6 ? 0 : 1], c.x, c.z]);
+    await host.evaluate(([id, x, z, y]) => window.__lcg.teleport(id, x, z, y), [ids[i < 6 ? 0 : 1], c.x, c.z, c.y]);
     await host.waitForFunction((n) => document.querySelector(".hud small")?.textContent === `Coins left: ${n}`, coins.length - i - 1, { timeout: 5000 });
   }
   await host.waitForSelector(".over:not([hidden])");

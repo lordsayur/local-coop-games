@@ -6,8 +6,11 @@ import Peer, { type DataConnection, type PeerOptions } from "peerjs";
 export const peerSpec = (): string =>
   new URLSearchParams(location.search).get("peer") ?? import.meta.env.VITE_PEER_SERVER ?? "";
 
+// host (letters, digits, dots, dashes), optional port, optional path: no spaces or odd characters
+export const PEER_RE = /^(wss?:\/\/)?([\w.-]+)(?::(\d+))?(\/[\w./-]*)?$/;
+
 function peerOptions(): PeerOptions {
-  const m = peerSpec().match(/^(wss?:\/\/)?([^:/]+)(?::(\d+))?(\/.*)?$/);
+  const m = peerSpec().match(PEER_RE);
   if (!m) return {};
   const secure = m[1] === "wss://";
   return {
@@ -27,13 +30,31 @@ const makeCode = () => Array.from(rand(5), (b) => CODE_CHARS[b % CODE_CHARS.leng
 /** How a phone's data actually travels: on the LAN, direct over the internet, or via a TURN relay. */
 export type Route = "LAN" | "internet" | "relay";
 
+/** The session flow every game shares: players gather, all press ready, 5 s countdown, round, results. */
+export type Phase = "lobby" | "countdown" | "playing" | "ended";
+export const COUNTDOWN_SECS = 5;
+
 export interface Player {
   /** The phone's device token: stable across reconnects, so a returning phone gets its seat back. */
   id: string;
   index: number;
   color: string;
+  /** Set by the phone, cleaned by the host (untrusted text: never put it in innerHTML unescaped). */
+  name: string;
+  ready: boolean;
+  /** Took part when the current round started; late joiners wait for the next one. */
+  inRound: boolean;
   connected: boolean;
   route?: Route;
+}
+/** What the host tells one phone, whenever anything about the session or that player changes. */
+export interface PhoneState {
+  t: "state";
+  phase: Phase;
+  secs: number;
+  name: string;
+  ready: boolean;
+  inRound: boolean;
 }
 export interface Welcome {
   t: "welcome";
@@ -41,7 +62,17 @@ export interface Welcome {
   index: number;
   color: string;
 }
-type Msg = Welcome | { t: "in"; d: unknown } | { t: "out"; d: unknown } | { t: "end" };
+type Msg =
+  | Welcome
+  | PhoneState
+  | { t: "in"; d: unknown }
+  | { t: "out"; d: unknown }
+  | { t: "end" }
+  | { t: "name"; name: string }
+  | { t: "ready"; ready: boolean };
+
+const cleanName = (raw: unknown, fallback: string) =>
+  (typeof raw === "string" ? raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 16) : "") || fallback;
 
 // Read the selected ICE candidate pair. Browsers hide LAN addresses (mDNS), so judge by
 // candidate type: relay = TURN, srflx = NAT-mapped public address, host/prflx = same network.
@@ -86,8 +117,14 @@ export class Room {
   onJoin: (p: Player) => void = () => {};
   /** `null` = the phone disconnected: treat as hands off the controls. */
   onInput: (p: Player, d: unknown) => void = () => {};
-  /** A player's connection state or route changed (for the UI). */
-  onUpdate: (p: Player) => void = () => {};
+  /** Anything the UI shows changed: a player joined, dropped, renamed, readied, or the phase ticked. */
+  onUpdate: () => void = () => {};
+  /** The phase changed. Games do not call this; the shell mounts a view per phase. */
+  onPhase: (phase: Phase) => void = () => {};
+  phase: Phase = "lobby";
+  /** Countdown seconds left while `phase === "countdown"`. */
+  secs = 0;
+  private countdown?: ReturnType<typeof setInterval>;
   /** The game's saved state from before a reload; `undefined` in a new session. Untrusted: validate it. */
   state: unknown;
   private seats: Record<string, number>;
@@ -169,28 +206,39 @@ export class Room {
       const isNew = !p;
       if (!p) {
         const index = this.seat(token);
-        p = { id: token, index, color: COLORS[index % COLORS.length], connected: true };
+        p = { id: token, index, color: COLORS[index % COLORS.length], name: `Player ${index + 1}`, ready: false, inRound: false, connected: true };
         this.players.set(token, p);
       }
       p.connected = true;
       p.route = undefined;
       c.send({ t: "welcome", game: this.game, index: p.index, color: p.color } satisfies Welcome);
       if (isNew) this.onJoin(p);
-      else this.onUpdate(p);
+      this.recheck();
+      this.sync();
       // The path can change after connecting (e.g. relay, then direct): keep checking.
       const player = p;
       watch = setInterval(async () => {
         const route = await routeOf(c.peerConnection).catch(() => undefined);
         if (route && route !== player.route && this.conns.get(token) === c) {
           player.route = route;
-          this.onUpdate(player);
+          this.onUpdate();
         }
       }, 1500);
     });
 
-    c.on("data", (m) => {
+    c.on("data", (raw) => {
       const p = this.players.get(token);
-      if (p && this.conns.get(token) === c && (m as Msg).t === "in") this.onInput(p, (m as { d: unknown }).d);
+      if (!p || this.conns.get(token) !== c) return;
+      const m = raw as Msg;
+      if (m.t === "in") this.onInput(p, m.d);
+      else if (m.t === "name") {
+        p.name = cleanName(m.name, `Player ${p.index + 1}`);
+        this.sync();
+      } else if (m.t === "ready" && typeof m.ready === "boolean" && (this.phase === "lobby" || this.phase === "countdown")) {
+        p.ready = m.ready;
+        this.recheck();
+        this.sync();
+      }
     });
 
     const drop = () => {
@@ -202,10 +250,63 @@ export class Room {
       p.connected = false;
       p.route = undefined;
       this.onInput(p, null);
-      this.onUpdate(p);
+      this.recheck();
+      this.sync();
     };
     c.on("close", drop);
     c.on("error", drop);
+  }
+
+  private stateOf(p: Player): PhoneState {
+    return { t: "state", phase: this.phase, secs: this.secs, name: p.name, ready: p.ready, inRound: p.inRound };
+  }
+
+  /** Push every phone its state and refresh the host UI. */
+  private sync() {
+    for (const [id, c] of this.conns) {
+      const p = this.players.get(id);
+      if (p && c.open) c.send(this.stateOf(p));
+    }
+    this.onUpdate();
+  }
+
+  private setPhase(phase: Phase) {
+    this.phase = phase;
+    this.onPhase(phase);
+    this.sync();
+  }
+
+  /** Start the countdown when every connected player is ready; stop it when that stops being true. */
+  private recheck() {
+    if (this.phase !== "lobby" && this.phase !== "countdown") return;
+    const here = [...this.players.values()].filter((p) => p.connected);
+    const allReady = here.length > 0 && here.every((p) => p.ready);
+    if (allReady && this.phase === "lobby") {
+      this.secs = COUNTDOWN_SECS;
+      this.countdown = setInterval(() => {
+        if (--this.secs > 0) return this.sync();
+        clearInterval(this.countdown);
+        for (const p of this.players.values()) p.inRound = p.connected;
+        this.setPhase("playing");
+      }, 1000);
+      this.setPhase("countdown");
+    } else if (!allReady && this.phase === "countdown") {
+      clearInterval(this.countdown);
+      this.secs = 0;
+      this.setPhase("lobby");
+    }
+  }
+
+  /** The round is over (the shell calls this when the game reports results). */
+  finish() {
+    if (this.phase === "playing") this.setPhase("ended");
+  }
+
+  /** Back to the lobby with the same players: everyone has to ready up again. */
+  toLobby() {
+    for (const p of this.players.values()) p.ready = p.inRound = false;
+    this.secs = 0;
+    this.setPhase("lobby");
   }
 
   /** Send game data to one phone (e.g. to vibrate or change its layout). */
@@ -221,6 +322,7 @@ export class Room {
 
   close() {
     this.closed = true;
+    clearInterval(this.countdown);
     this.peer?.destroy();
   }
 }
@@ -230,6 +332,11 @@ export type Status = "connected" | "reconnecting" | "ended";
 
 export interface Link {
   send(d: unknown): void;
+  /** Latest session state from the host (also re-sent after every reconnect). */
+  state?: PhoneState;
+  onState: (s: PhoneState) => void;
+  setName(name: string): void;
+  setReady(ready: boolean): void;
   onData: (d: unknown) => void;
   onStatus: (s: Status) => void;
   /** Phone came back to the foreground: replace the connection now, it may be dead. */
@@ -266,6 +373,9 @@ export function joinRoom(roomCode: string): Promise<{ me: Welcome; link: Link }>
   };
   const link: Link = {
     send: (d) => conn?.open && conn.send({ t: "in", d } satisfies Msg),
+    onState: () => {},
+    setName: (name) => conn?.open && conn.send({ t: "name", name } satisfies Msg),
+    setReady: (ready) => conn?.open && conn.send({ t: "ready", ready } satisfies Msg),
     onData: () => {},
     onStatus: () => {},
     wake: () => !stopped && !busy && (clearTimeout(timer), reconnect()),
@@ -303,6 +413,9 @@ export function joinRoom(roomCode: string): Promise<{ me: Welcome; link: Link }>
             settled = true;
             clearTimeout(wait);
             resolve(msg);
+          } else if (msg.t === "state") {
+            link.state = msg;
+            link.onState(msg);
           } else if (msg.t === "out") link.onData(msg.d);
           else if (msg.t === "end") {
             link.onStatus("ended");

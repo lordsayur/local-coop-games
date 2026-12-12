@@ -15,10 +15,10 @@ try {
   await host.goto(`${APP}#/host/test-game`);
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join");
 
-  const phone = await (await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true })).newPage();
+  const phone = await (await b.newContext({ viewport: { width: 780, height: 390 }, hasTouch: true })).newPage();
   await phone.goto(await host.textContent(".url"));
   await host.waitForSelector(".players li");
-  assert.equal(await phone.textContent("header"), "Player 1");
+  assert.equal(await phone.inputValue(".name"), "Player 1");
   // same machine, no STUN/TURN: must be reported as a direct LAN path, not "…" or relay
   await host.waitForSelector(".route.LAN", { timeout: 15000 });
 

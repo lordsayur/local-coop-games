@@ -25,6 +25,19 @@ becomes that game's controller. Host and phones talk peer to peer (WebRTC via
 [PeerJS](https://peerjs.com/)); there is no game backend, so it deploys as static files
 (GitHub Pages, Netlify, Electron, or served locally).
 
+Every game shares one flow. The host screen shows a big QR code; each phone sets a name and
+taps **Ready**. When everyone is ready a 5 second countdown starts (any player can tap **Wait**
+to stop it), then the round plays, then a summary offers **Play again** (same players),
+**New session** (new code, rescan) or **All games**. A game can have its own lobby; the test
+game's lobby is the arena itself, and the round restarts positions and scatters coins.
+
+**Phones:** open the site on the phone and use **Join a game** (`#/join`): type your name once
+(it is remembered, and editable in the lobby), then scan the host's QR code in the page itself or
+type the room code. No camera app and no extra tabs; when a session ends the phone offers
+**Scan the new QR code** right on that screen. Add the page to the Home Screen (iOS: Share → Add to
+Home Screen) to open it like an app; it also loads offline after one visit. The in-page camera
+needs https (or localhost); on a plain-http LAN address use the room code.
+
 Sessions are forgiving. A phone that locks or reloads reconnects by itself and gets the same
 player back (it keeps a device token). The host screen keeps its room code and seats across a
 reload, so after a dev reload the phones just reconnect, with no rescan. A game can also keep

@@ -43,54 +43,203 @@ a {
 }
 
 /* host (big screen) */
+[hidden] {
+  display: none !important;
+}
 .host {
   position: relative;
+  overflow: hidden;
+  --pw: clamp(300px, 28vw, 440px);
 }
 .stage {
   position: absolute;
   inset: 0;
 }
-.join {
-  position: absolute;
-  top: 1rem;
-  left: 1rem;
-  width: 260px;
-  padding: 1rem;
-  border-radius: 12px;
-  background: #000a;
-  display: grid;
-  gap: 0.5rem;
-  justify-items: center;
+/* while players gather, the arena sits beside the join panel instead of under it */
+.host[data-phase="lobby"] .stage,
+.host[data-phase="countdown"] .stage {
+  left: var(--pw);
 }
-.join canvas {
-  border-radius: 8px;
+.panel {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--pw);
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  background: #0b0e18;
+  overflow-y: auto;
+}
+.host[data-phase="playing"] .panel,
+.host[data-phase="ended"] .panel {
+  display: none;
+}
+.qr {
+  width: min(100%, 40vh);
+  aspect-ratio: 1;
+  height: auto;
+  border-radius: 12px;
   background: #fff;
+  image-rendering: pixelated;
 }
 .code {
-  font: 700 2rem ui-monospace, monospace;
+  font: 700 clamp(1.6rem, 4vh, 2.4rem) ui-monospace, monospace;
   letter-spacing: 0.2em;
 }
 .url {
   max-width: 100%;
   overflow-wrap: anywhere;
-  opacity: 0.6;
+  opacity: 0.5;
   font-size: 0.65rem;
   text-align: center;
+}
+.status {
+  font-weight: 600;
 }
 .players {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 0.25rem;
+  gap: 0.35rem;
   width: 100%;
 }
 .players li {
-  padding: 0.25rem 0.6rem;
-  border-radius: 6px;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.4rem 0.7rem;
+  border-radius: 8px;
   background: var(--c);
   color: #111;
   font-weight: 600;
+}
+.players .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.players li.ready .state {
+  font-weight: 800;
+}
+.players li.away {
+  opacity: 0.5;
+}
+.route {
+  font-weight: 500;
+  opacity: 0.75;
+}
+.route.relay::before {
+  content: "⚠ ";
+}
+.actions {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: auto;
+}
+button,
+.over a {
+  padding: 0.55rem 1rem;
+  border: 1px solid #fff5;
+  border-radius: 8px;
+  background: #ffffff14;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+button:hover,
+button:focus-visible,
+.over a:hover,
+.over a:focus-visible {
+  background: #ffffff30;
+  outline: 2px solid #4da3ff;
+}
+
+.count {
+  position: absolute;
+  inset: 0 0 0 var(--pw);
+  display: grid;
+  place-content: center;
+  text-align: center;
+  background: #000a;
+  pointer-events: none;
+}
+.count b {
+  font-size: 22vh;
+  line-height: 1;
+}
+.over {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000c;
+}
+.summary {
+  min-width: min(90vw, 460px);
+  padding: 1.5rem 2rem;
+  border-radius: 16px;
+  background: #1a2036;
+  text-align: center;
+}
+.summary h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.8rem, 6vh, 3rem);
+}
+.summary ol {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.summary li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 8px;
+  background: var(--c);
+  color: #111;
+  font-weight: 600;
+}
+.summary li.winner {
+  outline: 3px solid #ffd23f;
+}
+.summary .actions {
+  margin-top: 1.2rem;
+}
+.hud {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  min-width: 190px;
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  background: #000a;
+  display: grid;
+  gap: 0.3rem;
+}
+.hud div {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.6rem;
+  align-items: center;
+}
+.hud i {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+}
+.hud small {
+  opacity: 0.7;
+  margin-top: 0.3rem;
 }
 
 /* phone controller */
@@ -102,19 +251,119 @@ a {
   -webkit-user-select: none;
 }
 .play header {
+  grid-column: 1 / -1;
   padding: 0.8rem;
   text-align: center;
   font-weight: 700;
   background: #555;
   color: #111;
 }
-.pad {
+.gather {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem;
+}
+.gather input {
+  padding: 0.7rem 0.9rem;
+  border: 1px solid #fff4;
+  border-radius: 10px;
+  background: #ffffff14;
+  color: inherit;
+  font: inherit;
+  font-size: 18px; /* 16px+ stops iOS zooming into the field */
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ready {
+  padding: 1rem;
+  border: 0;
+  border-radius: 12px;
+  background: #2f9e57;
+  color: #fff;
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+.ready.on {
+  background: #d98a1a;
+}
+.hint {
+  margin: 0;
+  text-align: center;
+  opacity: 0.7;
+}
+/* the controller deck: left thumb | middle | right thumb. Empty zones stay in the grid (their
+   width is 0) so the middle never slides under a stick. */
+.deck {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  min-height: 0;
+  padding: 0.5rem 1rem;
+}
+.zone {
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 0.8rem;
+}
+.zone.left {
+  grid-column: 1;
+}
+.zone.mid {
+  grid-column: 2;
+}
+.zone.right {
+  grid-column: 3;
+}
+.buttons {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 0.8rem;
+}
+.buttons.n1 {
+  grid-template-columns: auto;
+}
+.pad-btn {
+  width: min(84px, 24vh);
+  height: min(84px, 24vh);
+  padding: 0;
+  border: 2px solid #ffffff55;
+  border-radius: 50%;
+  background: #ffffff22;
+  color: inherit;
+  font-size: 1.3rem;
+  font-weight: 700;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.pad-btn.down {
+  background: #ffffffaa;
+  color: #111;
+}
+@media (orientation: portrait) {
+  /* only seen on a desktop tab or a phone before it is turned: keep things reachable */
+  .deck {
+    grid-template-columns: 1fr;
+  }
+  .zone.mid,
+  .zone.left,
+  .zone.right {
+    grid-column: 1;
+  }
+  .zone.mid {
+    order: -1;
+  }
+}
+.note {
+  padding: 1rem;
+  text-align: center;
+  opacity: 0.8;
 }
 .stick {
-  width: 220px;
-  height: 220px;
+  width: min(220px, 62vh);
+  height: min(220px, 62vh);
   border-radius: 50%;
   background: #ffffff18;
   border: 2px solid #ffffff44;
@@ -128,31 +377,105 @@ a {
   background: #ffffffcc;
   pointer-events: none;
 }
-.players li {
-  display: flex;
-  justify-content: space-between;
+
+/* phone front door */
+.joinpage {
+  display: grid;
+  align-content: start;
+  gap: 0.9rem;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
 }
-.route {
-  font-weight: 500;
-  opacity: 0.85;
+.joinpage h1 {
+  margin: 0;
+  text-align: center;
 }
-.route.relay::before {
-  content: "⚠ ";
-}
-.players li.away {
-  opacity: 0.5;
-}
-.new {
-  width: 100%;
-  padding: 0.45rem;
+.joinpage input {
+  padding: 0.8rem 0.9rem;
   border: 1px solid #fff4;
-  border-radius: 6px;
-  background: transparent;
+  border-radius: 10px;
+  background: #ffffff14;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  text-align: center;
+}
+.joinpage .scan,
+.joinpage .manual button {
+  padding: 1rem;
+  background: #2f9e57;
+  border: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #fff;
+}
+.joinpage .manual {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.6rem;
+}
+.joinpage .code {
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+}
+.viewer {
+  display: grid;
+  gap: 0.6rem;
+}
+.viewer video {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #000;
+}
+.msg,
+.tip {
+  margin: 0;
+  text-align: center;
+  opacity: 0.8;
+}
+.tip {
+  font-size: 0.85rem;
+  opacity: 0.55;
+}
+.joinpage a {
+  text-align: center;
+}
+
+/* a portrait phone gets a "turn your phone" screen (touch devices only, so a desktop tab is not covered) */
+.rotate {
+  display: none;
+}
+@media (orientation: portrait) and (pointer: coarse) {
+  .rotate {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: grid;
+    place-content: center;
+    gap: 0.5rem;
+    background: #141824;
+    text-align: center;
+    font-size: 1.2rem;
+  }
+  .rotate b {
+    font-size: 4rem;
+  }
+}
+
+/* mid-round: the join panel is hidden, so Stop floats over the corner of the stage */
+.stop {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 5;
+  padding: 0.5rem 1rem;
+  border: 1px solid #ffffff55;
+  border-radius: 8px;
+  background: #000a;
   color: inherit;
   font: inherit;
   cursor: pointer;
-}
-.new:hover,
-.new:focus-visible {
-  background: #fff2;
 }

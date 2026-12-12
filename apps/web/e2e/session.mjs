@@ -19,23 +19,24 @@ try {
   const url = await host.textContent(".url");
 
   // two phones, separate storage = separate device tokens
-  const ctxA = await b.newContext({ viewport: { width: 390, height: 780 } });
-  const ctxB = await b.newContext({ viewport: { width: 390, height: 780 } });
+  const ctxA = await b.newContext({ viewport: { width: 780, height: 390 } });
+  const ctxB = await b.newContext({ viewport: { width: 780, height: 390 } });
   let a = await ctxA.newPage();
   const bb = await ctxB.newPage();
   await a.goto(url);
   await host.waitForSelector(".players li");
   await bb.goto(url);
   await host.waitForFunction(() => document.querySelectorAll(".players li").length === 2);
-  assert.equal(await a.textContent("header"), "Player 1");
-  assert.equal(await bb.textContent("header"), "Player 2");
+  const nameOf = (page) => page.inputValue(".name");
+  assert.equal(await nameOf(a), "Player 1");
+  assert.equal(await nameOf(bb), "Player 2");
 
   // 1. phone A closes, then reopens the link: still 2 players, A is Player 1 again
   await a.close({ runBeforeUnload: true });
   await host.waitForSelector(".players li.away");
   a = await ctxA.newPage();
   await a.goto(url);
-  await a.waitForFunction(() => document.querySelector("header")?.textContent === "Player 1");
+  await a.waitForFunction(() => document.querySelector(".name")?.value === "Player 1");
   await host.waitForFunction(() => document.querySelectorAll(".players li").length === 2 && !document.querySelector(".away"));
   assert.equal((await players(host)).length, 2, "zombie player left behind");
 
@@ -53,7 +54,7 @@ try {
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join", null, { timeout: 20000 });
   assert.equal(await host.textContent(".code"), code, "code changed on reload");
   await host.waitForFunction(() => document.querySelectorAll(".players li").length === 2 && !document.querySelector(".away"), null, { timeout: 30000 });
-  assert.equal(await bb.textContent("header"), "Player 2");
+  assert.equal(await nameOf(bb), "Player 2");
   await host.waitForTimeout(1500);
   const x2 = await pos();
   assert.ok(Math.abs(x2 - x1) < 0.5, `position reset on reload (${x1} -> ${x2})`);

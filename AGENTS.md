@@ -16,13 +16,36 @@ exists.
 - `apps/web/` — Vite + TypeScript frontend (`src/main.ts`, `index.html`).
 - `apps/web/src/net.ts` — PeerJS wrapper: `Room` (host side), `joinRoom` (phone side).
   No backend; WebRTC data channels, PeerJS server only for the handshake.
-- `apps/web/src/games/index.ts` — the `Game` interface and registry. A game is a
-  big-screen `host()` view plus a phone `controller()` view (each its own layout).
-  Add a game: new file in `games/`, add it to `games`; the home page lists it.
-- Routes are hash-based (`#/`, `#/host/<game>`, `#/play/<game>/<code>`) so any static
-  host works. Peer server: `?peer=host:port/path` or `VITE_PEER_SERVER`; default is the
+- `apps/web/src/games/index.ts` — the `Game` interface and registry. A game declares an
+  optional `lobby` and a `play`, each a big-screen `host()` view plus a phone `controller()`
+  view (own layout). Add a game: new file in `games/`, add it to `games`; the home page lists it.
+- `apps/web/src/controls.ts` — controller kit. A game's `controller` is `controls({ sticks?, buttons? })`
+  (or any `(zones, link, me) => Cleanup` filling the phone's `left`/`mid`/`right` zones). Placement is
+  fixed by rule: one stick → right; stick + buttons → buttons left; two sticks → left/right, buttons
+  middle; buttons only → right. The host's `onInput` gets `{ [id]: {x,y} | boolean }` (null = dropped).
+  Check: `e2e/controls.mjs` (dev server only).
+- The session flow is shared, not per game: `Room` (net.ts) owns names, ready, the 5 s
+  countdown and the phase (`lobby → countdown → playing → ended`); `host.ts` is the big-screen
+  shell (QR panel, roster, countdown, summary), `phone.ts` the phone shell (name, Ready/Wait).
+  A game only fills the stage: `play.host` builds the round from `room.players` with
+  `inRound` and calls `finish(results)` once. Phone names are untrusted: use `textContent`.
+- Routes are hash-based (`#/`, `#/host/<game>`, `#/play/<code>`, `#/join[/scan]`) so any
+  static host works. `join.ts` is the phone's front door (name, in-page camera scan with
+  `jsqr`, room-code entry). A scanned QR code is untrusted: `parseJoin` takes only the room
+  code and peer server from it and never follows its origin. The phone learns which game a
+  room is from the host's welcome message, not from the URL.
+- PWA: `public/manifest.webmanifest` (start page `#/join`), icons, `public/sw.js` (network
+  first, cache fallback: never serves a stale app online, opens offline). The name is kept in
+  `localStorage` (`lcg-name`).
+- Gotcha: never write `el.onkeydown = e => cond && act()`. It returns `false` and cancels the
+  key press (it once made the name field untypeable). Use `addEventListener`. Peer server: `?peer=host:port/path` or `VITE_PEER_SERVER`; default is the
   PeerJS cloud. A custom server also drops STUN (LAN-only, works offline).
-- Check: `apps/web/e2e/join.mjs` (join, move, drop) and `apps/web/e2e/session.mjs` (rejoin keeps seat, host reload keeps code, new session).
+- Checks (Playwright; header of each lists setup): `e2e/join.mjs` (join, move, drop),
+  `e2e/session.mjs` (rejoin keeps seat, host reload keeps code and positions, new session),
+  `e2e/flow.mjs` (names, ready, countdown, coins, summary, play again; dev server only),
+  `e2e/controls.mjs` (stick/button placement and input), `e2e/scan.mjs` (typing, saved name, fake-camera scan, scan again after a session, manifest,
+  offline reload). Run from the repo root with `npm i --no-save playwright` done.
+  Screenshots matter: layout bugs do not fail these, so look at `flow.mjs`'s output.
 - Add shared code later as `packages/*` and register it in the root
   `package.json` `workspaces` array. Nothing exists there yet.
 
@@ -53,6 +76,11 @@ ID, not the name, or a stale default `config.yml` hijacks the route), and a
 
 Public URL: `https://local-coop-games.lordsayur.fyi`. Do not use routeup: its
 relay is blocked on this network.
+
+Gotcha: Cloudflare caches `*.css` and other static extensions for 4 hours whatever Vite
+sends, so a browser can run a stale stylesheet against fresh JS (symptoms: layout half
+updated, panels hidden). `vite.config.ts` forces `Cache-Control: no-store` in dev to stop it.
+If the page looks wrong after a change, hard-reload once (Cmd+Shift+R) before debugging.
 
 ## Conventions
 

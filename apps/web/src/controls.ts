@@ -1,0 +1,145 @@
+import type { Cleanup } from "./games";
+import type { Link } from "./net";
+
+/** The three areas of a landscape phone. The shell fills `mid` with the name/Ready panel while players gather. */
+export interface Zones {
+  left: HTMLElement;
+  mid: HTMLElement;
+  right: HTMLElement;
+}
+
+export interface ButtonDef {
+  id: string;
+  label: string;
+}
+
+/**
+ * What the host receives as `onInput` data: one entry per control, by id. A stick is
+ * `{ x, y }` (-1..1, y down), a button is `true` while held. `null` = the phone dropped.
+ */
+export type InputState = Record<string, { x: number; y: number } | boolean>;
+
+/**
+ * A controller of sticks and buttons. Where things go is decided here, not per game, so every
+ * game feels the same under the thumbs:
+ *   one stick               → right
+ *   one stick + buttons     → stick right, buttons left
+ *   two sticks              → one each side
+ *   two sticks + buttons    → one each side, buttons in the middle
+ *   buttons only            → right
+ * The first stick also answers to WASD / arrow keys, for testing on a desktop.
+ */
+export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string] | [string, string]; buttons?: ButtonDef[] }) {
+  return (zones: Zones, link: Link): Cleanup => {
+    const state: InputState = {};
+    const made: HTMLElement[] = [];
+    const cleanups: Cleanup[] = [];
+    let dirty = true; // the first tick sends everything at rest
+    const put = (zone: HTMLElement, el: HTMLElement) => (zone.append(el), made.push(el));
+
+    const stick = (id: string, keyboard: boolean) => {
+      const base = document.createElement("div");
+      base.className = "stick";
+      const knob = document.createElement("div");
+      knob.className = "knob";
+      base.append(knob);
+      state[id] = { x: 0, y: 0 };
+      const set = (x: number, y: number) => {
+        state[id] = { x, y };
+        dirty = true;
+        const travel = base.getBoundingClientRect().width * 0.2;
+        knob.style.transform = `translate(${x * travel}px, ${y * travel}px)`;
+      };
+
+      let pid: number | null = null;
+      const move = (e: PointerEvent) => {
+        const r = base.getBoundingClientRect();
+        const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+        const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+        const len = Math.hypot(dx, dy) || 1;
+        const k = Math.min(1, len) / len;
+        set(dx * k, dy * k);
+      };
+      base.addEventListener("pointerdown", (e) => {
+        pid = e.pointerId;
+        base.setPointerCapture(pid);
+        move(e);
+      });
+      base.addEventListener("pointermove", (e) => {
+        if (e.pointerId === pid) move(e);
+      });
+      const release = (e: PointerEvent) => {
+        if (e.pointerId !== pid) return;
+        pid = null;
+        set(0, 0);
+      };
+      base.addEventListener("pointerup", release);
+      base.addEventListener("pointercancel", release);
+
+      if (keyboard) {
+        const keys = new Set<string>();
+        const fromKeys = () => {
+          const x = +(keys.has("arrowright") || keys.has("d")) - +(keys.has("arrowleft") || keys.has("a"));
+          const y = +(keys.has("arrowdown") || keys.has("s")) - +(keys.has("arrowup") || keys.has("w"));
+          const len = Math.hypot(x, y) || 1;
+          set(x / len, y / len);
+        };
+        const key = (down: boolean) => (e: KeyboardEvent) => {
+          if ((e.target as HTMLElement).tagName === "INPUT") return; // typing a name is not driving
+          down ? keys.add(e.key.toLowerCase()) : keys.delete(e.key.toLowerCase());
+          fromKeys();
+        };
+        const kd = key(true);
+        const ku = key(false);
+        addEventListener("keydown", kd);
+        addEventListener("keyup", ku);
+        cleanups.push(() => (removeEventListener("keydown", kd), removeEventListener("keyup", ku)));
+      }
+      return base;
+    };
+
+    const cluster = () => {
+      const box = document.createElement("div");
+      box.className = `buttons n${buttons.length}`;
+      for (const def of buttons) {
+        const b = document.createElement("button");
+        b.className = "pad-btn";
+        b.textContent = def.label;
+        b.setAttribute("aria-label", def.label);
+        state[def.id] = false;
+        const set = (down: boolean) => {
+          state[def.id] = down;
+          b.classList.toggle("down", down);
+          dirty = true;
+        };
+        b.addEventListener("pointerdown", (e) => (b.setPointerCapture(e.pointerId), set(true)));
+        for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => set(false));
+        b.addEventListener("contextmenu", (e) => e.preventDefault()); // no long-press menu mid-game
+        box.append(b);
+      }
+      return box;
+    };
+
+    if (sticks.length === 2) {
+      put(zones.left, stick(sticks[0], true));
+      put(zones.right, stick(sticks[1], false));
+      if (buttons.length) put(zones.mid, cluster());
+    } else if (sticks.length === 1) {
+      put(zones.right, stick(sticks[0], true));
+      if (buttons.length) put(zones.left, cluster());
+    } else if (buttons.length) put(zones.right, cluster());
+
+    // ~30 Hz, only when something changed; releasing always sends the neutral state
+    const timer = setInterval(() => {
+      if (!dirty) return;
+      dirty = false;
+      link.send({ ...state });
+    }, 33);
+
+    return () => {
+      clearInterval(timer);
+      cleanups.forEach((c) => c());
+      made.forEach((el) => el.remove());
+    };
+  };
+}

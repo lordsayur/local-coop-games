@@ -1,0 +1,31 @@
+{
+  "name": "@local-coop-games/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local Co-op Games desktop app: the game, a PeerJS server and a web server in one window, so it works on a WiFi with no internet.",
+  "author": "lordsayur",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron . --no-sandbox",
+    "serve": "node serve.mjs",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "peer": "^1.0.2"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "fyi.lordsayur.localcoopgames",
+    "productName": "Local Co-op Games",
+    "files": ["main.mjs", "server.mjs"],
+    "extraResources": [{ "from": "../web/dist", "to": "web" }],
+    "linux": { "target": "AppImage", "category": "Game" },
+    "win": { "target": "portable" },
+    "mac": { "target": "dmg", "category": "public.app-category.games" }
+  }
+}

@@ -30,6 +30,14 @@ exists.
   shell (QR panel, roster, countdown, summary), `phone.ts` the phone shell (name, Ready/Wait).
   A game only fills the stage: `play.host` builds the round from `room.players` with
   `inRound` and calls `finish(results)` once. Phone names are untrusted: use `textContent`.
+- `apps/desktop/` — offline desktop app (Electron). `server.mjs` serves the built web app and a PeerJS
+  server on ONE port (default 8787); `main.mjs` opens the host screen on the machine's LAN address, so
+  the QR code points where phones can reach it, with no internet. Phones must be on the same WiFi and
+  the OS firewall must allow the app. Phones load plain `http` there, so no in-page camera scan or PWA
+  install (the phone's own camera app opens the QR link). `npm run serve -w @local-coop-games/desktop`
+  runs the same server without a window (after `npm run build`). Release: push a `v*` tag and
+  `.github/workflows/desktop.yml` attaches AppImage / portable exe / dmg (unsigned) to a GitHub release.
+  Check: run `join.mjs` and `session.mjs` with `APP="http://localhost:8787/?peer=localhost:8787"`.
 - Routes are hash-based (`#/`, `#/host/<game>`, `#/play/<code>`, `#/join[/scan]`) so any
   static host works. `join.ts` is the phone's front door (name, in-page camera scan with
   `jsqr`, room-code entry). A scanned QR code is untrusted: `parseJoin` takes only the room

@@ -68,3 +68,10 @@ apps/web/    Vite + TypeScript frontend
 ```
 
 See [AGENTS.md](AGENTS.md) for agent and contributor conventions.
+
+## Offline desktop app
+
+For a WiFi with no internet, download the desktop app from the repository's Releases page (Linux
+AppImage, Windows portable exe, macOS dmg; unsigned, so the OS will warn once). It bundles the game
+and the PeerJS server. Open it, let it through the firewall, and have phones on the same WiFi scan the
+QR code with their camera app. Developing: `npm run build`, then `npm start -w @local-coop-games/desktop`.

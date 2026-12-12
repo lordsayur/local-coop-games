@@ -13,7 +13,7 @@ try {
   const host = await b.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
   host.on("pageerror", (e) => errors.push(e.message));
-  await host.goto(`${APP}#/host/test-game`);
+  await host.goto(`${APP}#/host/coin-clash`);
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join");
   const code = await host.textContent(".code");
   const url = await host.textContent(".url");
@@ -41,7 +41,7 @@ try {
   assert.equal((await players(host)).length, 2, "zombie player left behind");
 
   // walk Player 1 up (open floor from the spawn), remember where they stand
-  const pos = async () => host.evaluate(() => Object.values(JSON.parse(localStorage.getItem("lcg-session-test-game")).state.pos)[0][1]);
+  const pos = async () => host.evaluate(() => Object.values(JSON.parse(localStorage.getItem("lcg-session-coin-clash")).state.pos)[0][1]);
   await a.keyboard.down("ArrowUp");
   await host.waitForTimeout(1000);
   await a.keyboard.up("ArrowUp");
@@ -62,7 +62,7 @@ try {
   // 3. new session: new code, phones told it is over
   await host.click(".new");
   await host.waitForFunction((old) => document.querySelector(".status")?.textContent === "Scan to join" && document.querySelector(".code")?.textContent !== old, code, { timeout: 20000 });
-  await a.waitForFunction(() => document.querySelector("header")?.textContent?.startsWith("Session ended"));
+  await a.waitForFunction(() => document.querySelector("#app header")?.textContent?.startsWith("Session ended"));
   assert.equal((await players(host)).length, 0);
 
   // 4. a phone joins the new session, then the host goes to the main page and back
@@ -70,8 +70,8 @@ try {
   await a.goto(await host.textContent(".url"));
   await host.waitForSelector(".players li");
   await host.evaluate(() => (location.hash = "#/"));
-  await a.waitForFunction(() => document.querySelector("header")?.textContent?.startsWith("Session ended"));
-  await host.evaluate(() => (location.hash = "#/host/test-game"));
+  await a.waitForFunction(() => document.querySelector("#app header")?.textContent?.startsWith("Session ended"));
+  await host.evaluate(() => (location.hash = "#/host/coin-clash"));
   await host.waitForFunction((old) => document.querySelector(".status")?.textContent === "Scan to join" && document.querySelector(".code")?.textContent !== old, code2, { timeout: 20000 });
   assert.equal((await players(host)).length, 0);
   assert.deepEqual(errors, []);

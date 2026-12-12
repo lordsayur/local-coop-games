@@ -11,9 +11,25 @@
     <meta name="apple-mobile-web-app-title" content="Local Co-op Game Controller" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <title>Local Co-op Games</title>
+    <script>
+      // before first paint, so a light-theme player never sees a dark flash
+      try { var t = localStorage.getItem("lcg-theme"); document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; if (t === "light") document.querySelector('meta[name="theme-color"]').content = "#cfeaf5"; } catch (e) { document.documentElement.dataset.theme = "dark"; }
+    </script>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <header class="topbar" data-route="home">
+      <a class="brand" href="#/" aria-label="Local Co-op Games, home">
+        <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M16 2 29 10v12L16 30 3 22V10z" fill="#ffcf3f"/><path d="M16 2 29 10 16 16z" fill="#fff" fill-opacity=".55"/><path d="M3 10 16 16 3 22z" fill="#fff" fill-opacity=".25"/><path d="M16 16 29 10v12L16 30z" fill="#c25f00" fill-opacity=".45"/></svg>
+        <span>Local Co-op <b>Games</b></span>
+      </a>
+      <span class="crumb" hidden></span>
+      <span class="slot"></span>
+      <nav>
+        <a class="pill back" href="#/">‹ All games</a>
+        <a class="pill joinpill" href="#/join">📱 Join with phone</a>
+      </nav>
+    </header>
     <main id="app"></main>
     <script type="module" src="/src/main.ts"></script>
   </body>

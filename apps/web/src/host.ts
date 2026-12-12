@@ -1,19 +1,20 @@
 import QRCode from "qrcode";
-import type { Cleanup, Game, Result } from "./games";
+import type { Cleanup, Game, Options, Result } from "./games";
 import { newSession, peerSpec, Room } from "./net";
 
 /**
  * The big-screen shell, the same for every game: join panel with a big QR code, the ready-up
  * roster, the countdown, and the end-of-round summary. The game only supplies the views that
- * fill `.stage` (its lobby and its round).
+ * fill `.stage` (its lobby and its round). The game title and the Stop button live in the shared
+ * header (`.crumb`, `.slot`); the optional mode picker (free for all / teams) is in the panel.
  */
 export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   app.className = "host";
-  app.innerHTML = `<header class="bar"><b class="title"></b><button class="stop" hidden>■ Stop game</button></header>
-    <div class="stage"></div>
+  app.innerHTML = `<div class="stage"></div>
     <aside class="panel"><canvas class="qr"></canvas><b class="code"></b><small class="url"></small>
+      <div class="modes" role="radiogroup" aria-label="Game mode" hidden></div>
       <span class="status">Opening room…</span><ul class="players"></ul>
-      <div class="actions"><button class="new">New session</button><a href="#/">← all games</a></div></aside>
+      <div class="actions"><button class="new">New session</button></div></aside>
     <div class="count" hidden></div><div class="over" hidden></div>`;
   const q = <T extends HTMLElement>(s: string) => app.querySelector<T>(s)!;
   const stage = q(".stage");
@@ -21,9 +22,19 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   const list = q(".players");
   const count = q(".count");
   const over = q(".over");
-  const stop = q(".stop");
-  q(".title").textContent = game.title;
+  const stop = document.createElement("button");
+  stop.className = "stop";
+  stop.textContent = "■ Stop game";
+  stop.hidden = true;
+  document.querySelector(".topbar .slot")!.append(stop);
+  const crumb = document.querySelector<HTMLElement>(".topbar .crumb")!;
+  crumb.textContent = game.title;
+  crumb.hidden = false;
   const room = new Room(game.id);
+  const opts: Options = { mode: game.modes?.[0]?.id ?? "" };
+  const modeKey = `lcg-mode-${game.id}`;
+  const saved = localStorage.getItem(modeKey);
+  if (game.modes?.some((m) => m.id === saved)) opts.mode = saved!;
   stop.onclick = () => room.toLobby(); // abandon the round, same players, everyone readies again
   app.dataset.phase = room.phase; // lobby layout from the first frame
 
@@ -32,6 +43,7 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   let view: Cleanup = () => {};
   let kind: "lobby" | "play" | undefined;
   let results: Result[] = [];
+  let headline: string | undefined;
   const mount = (k: "lobby" | "play") => {
     if (k === kind) return;
     kind = k;
@@ -41,8 +53,8 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
     stage.replaceChildren();
     view =
       k === "lobby"
-        ? (game.lobby?.host(stage, room) ?? (() => {}))
-        : game.play.host(stage, room, (r) => ((results = r), room.finish()));
+        ? (game.lobby?.host(stage, room, opts) ?? (() => {}))
+        : game.play.host(stage, room, (r, t) => ((results = r), (headline = t), room.finish()), opts);
   };
   room.onPhase = (ph) => ph === "lobby" ? mount("lobby") : ph === "playing" && mount("play");
   mount("lobby");
@@ -53,6 +65,26 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
     e.className = cls;
     return e;
   };
+
+  // Mode picker: changing it rebuilds the lobby view (positions are kept by the game), and is locked once the countdown starts.
+  const modes = q(".modes");
+  if (game.modes) {
+    modes.hidden = false;
+    for (const m of game.modes) {
+      const b = el("button", m.label, "mode");
+      b.dataset.mode = m.id;
+      b.setAttribute("role", "radio");
+      b.onclick = () => {
+        if (opts.mode === m.id || room.phase !== "lobby") return;
+        opts.mode = m.id;
+        localStorage.setItem(modeKey, m.id);
+        kind = undefined;
+        mount("lobby");
+        render();
+      };
+      modes.append(b);
+    }
+  }
 
   const render = () => {
     const ph = room.phase;
@@ -76,6 +108,10 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
       }),
     );
 
+    for (const b of modes.querySelectorAll<HTMLButtonElement>(".mode")) {
+      b.setAttribute("aria-checked", String(b.dataset.mode === opts.mode));
+      b.disabled = ph !== "lobby";
+    }
     stop.hidden = ph !== "playing";
     count.hidden = ph !== "countdown";
     if (!count.hidden) count.innerHTML = `<b>${room.secs}</b><span>Everyone is ready. Any player can tap “Wait” to stop.</span>`;
@@ -100,7 +136,7 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
     const home = el("a", "All games");
     home.href = "#/";
     box.append(
-      el("h2", winners.length > 1 ? `Tie: ${winners.map((w) => name(w.id)).join(" & ")}` : winners.length ? `${name(winners[0].id)} wins!` : "Game over"),
+      el("h2", headline ?? (winners.length > 1 ? `Tie: ${winners.map((w) => name(w.id)).join(" & ")}` : winners.length ? `${name(winners[0].id)} wins!` : "Game over")),
       ranking,
       el("div", "", "actions"),
     );
@@ -132,5 +168,5 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   addEventListener("pagehide", bye);
   // Leaving this screen (main page, New session) ends the session. A reload does not: it only
   // fires pagehide, so the code and seats are kept and the phones reconnect.
-  return () => (view(), room.end(), newSession(game.id), removeEventListener("pagehide", bye));
+  return () => (view(), stop.remove(), room.end(), newSession(game.id), removeEventListener("pagehide", bye));
 }

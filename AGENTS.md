@@ -20,7 +20,10 @@ exists.
   optional `lobby` and a `play`, each a big-screen `host()` view plus a phone `controller()`
   view (own layout). Add a game: new file in `games/`, add it to `games`; the home page lists it. Keep heavy
   big-screen code (three.js…) in a separate `<game>-host.ts` loaded with `lazyHost` (`games/lazy.ts`),
-  so phones, which only need the controller, do not download it (`test-game.ts` is the example).
+  so phones, which only need the controller, do not download it (`coin-clash.ts` is the example, and
+  the only game so far). A game may declare `modes` (e.g. free for all / teams): the host shell shows the
+  picker while players gather and passes the pick to `host()` as `opts.mode`; `finish(results, title?)`
+  takes an optional summary headline.
 - `apps/web/src/controls.ts` — controller kit. A game's `controller` is `controls({ sticks?, buttons? })`
   (or any `(zones, link, me) => Cleanup` filling the phone's `left`/`mid`/`right` zones). Placement is
   fixed by rule: one stick → left; stick + buttons → buttons right; two sticks → left/right, buttons
@@ -40,6 +43,15 @@ exists.
   runs the same server without a window (after `npm run build`). Release: push a `v*` tag and
   `.github/workflows/desktop.yml` attaches AppImage / portable exe / dmg (unsigned) to a GitHub release.
   Check: run `join.mjs` and `session.mjs` with `APP="http://localhost:8787/?peer=localhost:8787"`.
+- Look: one shared header (`.topbar` in `index.html`, driven by `main.ts`) on every page except the phone controller:
+  brand, "All games", "Join with phone", theme switch; a game puts its title in `.crumb` and Stop in `.slot`.
+  Themes: `theme.ts` + CSS variables (`:root[data-theme="light"]`), dark default, saved as `lcg-theme`. Style: chunky
+  "toy block" buttons (hard under-shadow) on a faceted low-poly backdrop. 3D games should be flat-shaded low-poly
+  and recolour on the `themechange` event. Models are authored in Blender and live in `public/models/*.glb`
+  (material names are the contract; see `coin-clash-host.ts`).
+- Coin Clash (`games/coin-clash*.ts`): 32x18 field, camera zooms to fit the stage, 31 coins, three platform tiers
+  (a jump rises 1.84: tier 2.5 is reachable only from tier 1, tier 4 only from tier 2). Players are solid; pushing
+  needs contact and steering into the other player. Dev-only `window.__lcg` hooks drive `e2e/flow.mjs`.
 - Routes are hash-based (`#/`, `#/host/<game>`, `#/play/<code>`, `#/join[/scan]`) so any
   static host works. `join.ts` is the phone's front door (name, in-page camera scan with
   `jsqr`, room-code entry). A scanned QR code is untrusted: `parseJoin` takes only the room

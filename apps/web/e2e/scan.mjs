@@ -31,7 +31,7 @@ try {
   const errors = [];
   const host = await b.newPage({ viewport: { width: 1280, height: 720 } });
   host.on("pageerror", (e) => errors.push(e.message));
-  await host.goto(`${APP}#/host/test-game`);
+  await host.goto(`${APP}#/host/coin-clash`);
   await host.waitForFunction(() => document.querySelector(".status")?.dataset.open);
   const url = await host.textContent(".url");
   const code = await host.textContent(".code");
@@ -42,8 +42,8 @@ try {
   await probe.goto(`${base}#/`);
   const parse = (t) => probe.evaluate(async (t) => (await import("/src/join.ts")).parseJoin(t) ?? null, t);
   assert.deepEqual(await parse(url), { code, peer: "localhost:9000" });
-  assert.deepEqual(await parse("https://elsewhere.example/#/play/test-game/ABCDE"), { code: "ABCDE", peer: "" }, "origin is ignored, not followed");
-  for (const bad of ["hello", "https://x.test/#/play/test-game/abcde", "https://x.test/#/play/OOOO0", "https://x.test/?peer=a%20b%20c#/play/ABCDE", "javascript:alert(1)"])
+  assert.deepEqual(await parse("https://elsewhere.example/#/play/coin-clash/ABCDE"), { code: "ABCDE", peer: "" }, "origin is ignored, not followed");
+  for (const bad of ["hello", "https://x.test/#/play/coin-clash/abcde", "https://x.test/#/play/OOOO0", "https://x.test/?peer=a%20b%20c#/play/ABCDE", "javascript:alert(1)"])
     assert.equal(await parse(bad), null, `accepted: ${bad}`);
   await probe.close();
 
@@ -72,7 +72,7 @@ try {
   await phone.waitForURL(/#\/play\/[A-Z0-9]{5}$/, { timeout: 20000 });
   await host.waitForFunction(() => [...document.querySelectorAll(".players .name")].some((e) => e.textContent === "Zed"), null, { timeout: 20000 });
   assert.equal(await phone.inputValue(".name"), "Zed");
-  assert.equal(await phone.textContent("header"), "Test Game");
+  assert.equal(await phone.textContent("#app header"), "Coin Clash");
   assert.equal(pctx.pages().length, 1, "scanning opened another page");
 
   // the session ends: the phone offers Scan in the same page

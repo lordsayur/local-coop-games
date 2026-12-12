@@ -2,26 +2,34 @@ import { games } from "./games";
 import { host } from "./host";
 import { CODE_RE, join } from "./join";
 import { phone } from "./phone";
+import { themeButton } from "./theme";
 
 const app = document.querySelector<HTMLElement>("#app");
-if (!app) throw new Error("Missing #app element");
+const bar = document.querySelector<HTMLElement>(".topbar");
+if (!app || !bar) throw new Error("Missing #app or .topbar element");
 
 // Hash routes work on any static host (GitHub Pages, Netlify, file://, Electron):
 //   #/                      home: list of games
 //   #/host/<game>           big screen: lobby, round, summary
 //   #/play/<code>           phone: controller (a game id before the code is also accepted)
 //   #/join[/scan]           phone: your name, scan the QR code or type the room code
+// Every page except the phone controller shares one header (`.topbar`, in index.html): brand, back
+// link, theme switch. A game can put its title in `.crumb` and a button in `.slot`.
 let cleanup = () => {};
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+bar.querySelector("nav")!.append(themeButton());
 
 function route() {
   cleanup();
   cleanup = () => {};
   app!.className = "";
   delete app!.dataset.phase;
+  bar!.querySelector<HTMLElement>(".crumb")!.hidden = true;
+  bar!.querySelector(".slot")!.replaceChildren();
   const [, kind, a, b] = location.hash.split("/");
   const game = games.find((g) => g.id === a);
   const code = (b ?? a ?? "").toUpperCase();
+  bar!.dataset.route = kind === "host" && game ? "host" : kind === "join" || kind === "play" ? "join" : "home";
   if (kind === "host" && game) cleanup = host(app!, game, route);
   else if (kind === "play" && CODE_RE.test(code)) cleanup = phone(app!, code);
   else if (kind === "join" || kind === "play") cleanup = join(app!, a === "scan");
@@ -30,10 +38,16 @@ function route() {
 
 function home() {
   app!.className = "home";
-  app!.innerHTML = `<h1>Local Co-op Games</h1><p>Pick a game. Players join with their phones.</p>
-    <p><a href="#/join">Joining from a phone? Scan a QR code or enter a room code.</a></p>
+  app!.innerHTML = `<h1>Pick a game, <span>grab your friends</span></h1>
+    <p class="sub">Put this screen where everyone can see it. Players join with their phones and play as controllers.</p>
+    <a class="joincta" href="#/join"><span class="ico" aria-hidden="true">📱</span>
+      <span><b>Joining from your phone?</b><small>Scan the QR code on the big screen, or type the room code.</small></span><span class="go">Join ›</span></a>
+    <h2 class="label">Games</h2>
     <div class="cards">${games
-      .map((g) => `<a class="card" href="#/host/${g.id}"><h2>${esc(g.title)}</h2><p>${esc(g.blurb)}</p></a>`)
+      .map(
+        (g, i) => `<a class="card" style="--h:${(i * 67 + 28) % 360}" href="#/host/${g.id}"><h2>${esc(g.title)}</h2><p>${esc(g.blurb)}</p>
+          <span class="chips">${(g.modes ?? []).map((m) => `<span class="chip">${esc(m.label)}</span>`).join("")}</span></a>`,
+      )
       .join("")}</div>`;
 }
 

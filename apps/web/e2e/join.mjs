@@ -12,7 +12,7 @@ try {
   const host = await b.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
   host.on("pageerror", (e) => errors.push(e.message));
-  await host.goto(`${APP}#/host/test-game`);
+  await host.goto(`${APP}#/host/coin-clash`);
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join");
 
   const phone = await (await b.newContext({ viewport: { width: 780, height: 390 }, hasTouch: true })).newPage();

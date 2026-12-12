@@ -1,0 +1,186 @@
+import * as THREE from "three";
+import type { Game } from "./index";
+
+const HALF_W = 10;
+const HALF_D = 6;
+const SPEED = 6;
+const RADIUS = 0.5;
+const OBSTACLES = [
+  { x: -4, z: -2, w: 2, d: 2 },
+  { x: 3, z: 2, w: 3, d: 1.5 },
+  { x: 5, z: -3, w: 1.5, d: 1.5 },
+  { x: -6, z: 3, w: 1.5, d: 2.5 },
+];
+
+export const testGame: Game = {
+  id: "test-game",
+  title: "Test Game",
+  blurb: "Walk around a little arena. Foundation demo: join and move.",
+
+  host(root, room) {
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(devicePixelRatio);
+    root.append(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1d2230);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445066, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+    sun.position.set(5, 12, 6);
+    scene.add(sun);
+    // Top-down, tilted a touch so heights read.
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    camera.position.set(0, 20, 5);
+    camera.lookAt(0, 0, 0);
+
+    const floor = new THREE.Mesh(
+      new THREE.BoxGeometry(HALF_W * 2, 0.4, HALF_D * 2),
+      new THREE.MeshStandardMaterial({ color: 0x39425a }),
+    );
+    floor.position.y = -0.2;
+    scene.add(floor, new THREE.GridHelper(HALF_W * 2, HALF_W * 2, 0x55607d, 0x47506b).translateY(0.01));
+    for (const o of OBSTACLES) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(o.w, 1.2, o.d), new THREE.MeshStandardMaterial({ color: 0x8892a8 }));
+      m.position.set(o.x, 0.6, o.z);
+      scene.add(m);
+    }
+
+    const avatars = new Map<string, { mesh: THREE.Group; ix: number; iz: number }>();
+    room.onJoin = (p) => {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: p.color });
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(RADIUS, RADIUS, 0.9, 20), mat);
+      body.position.y = 0.45;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 20, 16), mat);
+      head.position.y = 1.15;
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.4), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+      nose.position.set(0, 1.15, 0.4);
+      g.add(body, head, nose);
+      g.position.set(-HALF_W + 2 + p.index, 0, HALF_D - 2 - (p.index % 3));
+      scene.add(g);
+      avatars.set(p.id, { mesh: g, ix: 0, iz: 0 });
+    };
+    room.onLeave = (p) => {
+      const a = avatars.get(p.id);
+      if (a) scene.remove(a.mesh);
+      avatars.delete(p.id);
+    };
+    room.onInput = (p, d) => {
+      const a = avatars.get(p.id);
+      const v = (d ?? { x: 0, y: 0 }) as { x?: number; y?: number }; // null = phone dropped: stand still
+      if (!a || typeof v.x !== "number" || typeof v.y !== "number") return;
+      const len = Math.hypot(v.x, v.y);
+      const k = len > 1 ? 1 / len : 1; // clamp untrusted input to unit length
+      a.ix = v.x * k;
+      a.iz = v.y * k;
+    };
+
+    const resize = () => {
+      renderer.setSize(root.clientWidth, root.clientHeight);
+      camera.aspect = root.clientWidth / root.clientHeight;
+      camera.updateProjectionMatrix();
+    };
+    addEventListener("resize", resize);
+    resize();
+
+    let last = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      for (const a of avatars.values()) {
+        const p = a.mesh.position;
+        p.x = THREE.MathUtils.clamp(p.x + a.ix * SPEED * dt, -HALF_W + RADIUS, HALF_W - RADIUS);
+        p.z = THREE.MathUtils.clamp(p.z + a.iz * SPEED * dt, -HALF_D + RADIUS, HALF_D - RADIUS);
+        for (const o of OBSTACLES) {
+          // push the circle out of the box along the nearest-point normal
+          const nx = THREE.MathUtils.clamp(p.x, o.x - o.w / 2, o.x + o.w / 2);
+          const nz = THREE.MathUtils.clamp(p.z, o.z - o.d / 2, o.z + o.d / 2);
+          const dx = p.x - nx;
+          const dz = p.z - nz;
+          const dist = Math.hypot(dx, dz);
+          if (dist < RADIUS && dist > 0) {
+            p.x += (dx / dist) * (RADIUS - dist);
+            p.z += (dz / dist) * (RADIUS - dist);
+          }
+        }
+        if (a.ix || a.iz) a.mesh.rotation.y = Math.atan2(a.ix, a.iz);
+      }
+      renderer.render(scene, camera);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      removeEventListener("resize", resize);
+      renderer.dispose();
+      renderer.domElement.remove();
+    };
+  },
+
+  // Controller layout: one virtual joystick (touch) + arrow keys/WASD for desktop testing.
+  controller(root, link) {
+    root.innerHTML = `<div class="stick"><div class="knob"></div></div>`;
+    const stick = root.querySelector<HTMLElement>(".stick")!;
+    const knob = root.querySelector<HTMLElement>(".knob")!;
+    let vx = 0;
+    let vy = 0;
+    let dirty = true;
+    const set = (x: number, y: number) => {
+      vx = x;
+      vy = y;
+      dirty = true;
+      knob.style.transform = `translate(${x * 45}px, ${y * 45}px)`;
+    };
+
+    let pid: number | null = null;
+    const move = (e: PointerEvent) => {
+      const r = stick.getBoundingClientRect();
+      const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+      const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+      const len = Math.hypot(dx, dy) || 1;
+      const k = Math.min(1, len) / len;
+      set(dx * k, dy * k);
+    };
+    stick.onpointerdown = (e) => {
+      pid = e.pointerId;
+      stick.setPointerCapture(pid);
+      move(e);
+    };
+    stick.onpointermove = (e) => e.pointerId === pid && move(e);
+    stick.onpointerup = stick.onpointercancel = (e) => {
+      if (e.pointerId !== pid) return;
+      pid = null;
+      set(0, 0);
+    };
+
+    const keys = new Set<string>();
+    const fromKeys = () => {
+      const x = +(keys.has("arrowright") || keys.has("d")) - +(keys.has("arrowleft") || keys.has("a"));
+      const y = +(keys.has("arrowdown") || keys.has("s")) - +(keys.has("arrowup") || keys.has("w"));
+      const len = Math.hypot(x, y) || 1;
+      set(x / len, y / len);
+    };
+    const key = (down: boolean) => (e: KeyboardEvent) => {
+      down ? keys.add(e.key.toLowerCase()) : keys.delete(e.key.toLowerCase());
+      fromKeys();
+    };
+    const kd = key(true);
+    const ku = key(false);
+    addEventListener("keydown", kd);
+    addEventListener("keyup", ku);
+
+    // ~30 Hz, only when changed; the final (0,0) is always sent.
+    const timer = setInterval(() => {
+      if (!dirty) return;
+      dirty = false;
+      link.send({ x: vx, y: vy });
+    }, 33);
+
+    return () => {
+      clearInterval(timer);
+      removeEventListener("keydown", kd);
+      removeEventListener("keyup", ku);
+    };
+  },
+};

@@ -1,28 +1,158 @@
 :root {
-  --bg: #f6f1e7;
-  --fg: #1d1b16;
-  color-scheme: light dark;
+  --bg: #141824;
+  --fg: #eef1f8;
+  color-scheme: dark;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1d1b16;
-    --fg: #f6f1e7;
-  }
+* {
+  box-sizing: border-box;
 }
-
+html,
 body {
   margin: 0;
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
+  height: 100%;
   background: var(--bg);
   color: var(--fg);
   font-family: system-ui, sans-serif;
+  overscroll-behavior: none;
+}
+#app {
+  height: 100%;
+}
+a {
+  color: inherit;
 }
 
-#app {
-  font-size: 2rem;
+/* home */
+.home {
+  padding: 4vmin;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 2vmin;
+}
+.card {
+  padding: 1.5rem;
+  border-radius: 12px;
+  background: #212842;
+  text-decoration: none;
+}
+.card:hover,
+.card:focus-visible {
+  outline: 3px solid #4da3ff;
+}
+
+/* host (big screen) */
+.host {
+  position: relative;
+}
+.stage {
+  position: absolute;
+  inset: 0;
+}
+.join {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  width: 260px;
   padding: 1rem;
+  border-radius: 12px;
+  background: #000a;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+.join canvas {
+  border-radius: 8px;
+  background: #fff;
+}
+.code {
+  font: 700 2rem ui-monospace, monospace;
+  letter-spacing: 0.2em;
+}
+.url {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  opacity: 0.6;
+  font-size: 0.65rem;
   text-align: center;
+}
+.players {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+}
+.players li {
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  background: var(--c);
+  color: #111;
+  font-weight: 600;
+}
+
+/* phone controller */
+.play {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.play header {
+  padding: 0.8rem;
+  text-align: center;
+  font-weight: 700;
+  background: #555;
+  color: #111;
+}
+.pad {
+  display: grid;
+  place-items: center;
+}
+.stick {
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: #ffffff18;
+  border: 2px solid #ffffff44;
+  display: grid;
+  place-items: center;
+}
+.knob {
+  width: 90px;
+  height: 90px;
+  border-radius: 50%;
+  background: #ffffffcc;
+  pointer-events: none;
+}
+.players li {
+  display: flex;
+  justify-content: space-between;
+}
+.route {
+  font-weight: 500;
+  opacity: 0.85;
+}
+.route.relay::before {
+  content: "⚠ ";
+}
+.players li.away {
+  opacity: 0.5;
+}
+.new {
+  width: 100%;
+  padding: 0.45rem;
+  border: 1px solid #fff4;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.new:hover,
+.new:focus-visible {
+  background: #fff2;
 }

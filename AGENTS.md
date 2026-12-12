@@ -14,6 +14,15 @@ exists.
 ## Layout
 
 - `apps/web/` — Vite + TypeScript frontend (`src/main.ts`, `index.html`).
+- `apps/web/src/net.ts` — PeerJS wrapper: `Room` (host side), `joinRoom` (phone side).
+  No backend; WebRTC data channels, PeerJS server only for the handshake.
+- `apps/web/src/games/index.ts` — the `Game` interface and registry. A game is a
+  big-screen `host()` view plus a phone `controller()` view (each its own layout).
+  Add a game: new file in `games/`, add it to `games`; the home page lists it.
+- Routes are hash-based (`#/`, `#/host/<game>`, `#/play/<game>/<code>`) so any static
+  host works. Peer server: `?peer=host:port/path` or `VITE_PEER_SERVER`; default is the
+  PeerJS cloud. A custom server also drops STUN (LAN-only, works offline).
+- Check: `apps/web/e2e/join.mjs` (join, move, drop) and `apps/web/e2e/session.mjs` (rejoin keeps seat, host reload keeps code, new session).
 - Add shared code later as `packages/*` and register it in the root
   `package.json` `workspaces` array. Nothing exists there yet.
 

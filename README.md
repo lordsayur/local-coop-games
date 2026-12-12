@@ -18,6 +18,33 @@ npm run typecheck  # typecheck all workspaces
 To view the dev server from outside the container, expose it with a Cloudflare
 Tunnel (setup in `AGENTS.md`): `https://local-coop-games.lordsayur.fyi`.
 
+## How it works
+
+Open the site on the big screen, pick a game, scan the QR code with a phone: the phone
+becomes that game's controller. Host and phones talk peer to peer (WebRTC via
+[PeerJS](https://peerjs.com/)); there is no game backend, so it deploys as static files
+(GitHub Pages, Netlify, Electron, or served locally).
+
+Sessions are forgiving. A phone that locks or reloads reconnects by itself and gets the same
+player back (it keeps a device token). The host screen keeps its room code and seats across a
+reload, so after a dev reload the phones just reconnect, with no rescan. A phone that stays away
+for 30 s loses its seat. **New session** on the host screen starts over with a new code and tells
+the phones. Each player in the host panel shows its connection: LAN, internet or relay.
+
+By default the PeerJS cloud brokers the first handshake. To keep everything on your own
+network, run a local PeerJS server and point the app at it:
+
+```bash
+npm run peer-server -w @local-coop-games/web          # port 9000
+# open the host screen with the server's LAN address; the QR code carries it to the phones
+http://<host-lan-ip>:5173/?peer=<host-lan-ip>:9000#/host/test-game
+```
+
+Or bake it in at build time with `VITE_PEER_SERVER=<ip>:9000`. Serve the app over plain
+`http` for this mode: an `https` page cannot talk to a plain `ws` peer server. Use
+`?base=http://<lan-ip>:5173` if the host screen runs on `localhost`, so the QR code holds an
+address phones can reach.
+
 ## Layout
 
 ```

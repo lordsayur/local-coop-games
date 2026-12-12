@@ -262,7 +262,7 @@ export const testGame: Game = {
   title: "Test Game",
   blurb: "Collect all the coins before your friends do. Some sit on platforms, so jump. The lobby is the arena: warm up while you wait.",
   // The lobby is the same arena and stick as the round; the round restarts positions and adds coins.
-  // stick on the right thumb, jump on the left
+  // stick on the left thumb, jump on the right
   lobby: { host: (root, room) => arena(root, room), controller: controls({ sticks: ["move"], buttons: [{ id: "jump", label: "Jump" }] }) },
   play: { host: (root, room, finish) => arena(root, room, finish), controller: controls({ sticks: ["move"], buttons: [{ id: "jump", label: "Jump" }] }) },
 };

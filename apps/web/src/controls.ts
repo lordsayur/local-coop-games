@@ -22,12 +22,13 @@ export type InputState = Record<string, { x: number; y: number } | boolean>;
 /**
  * A controller of sticks and buttons. Where things go is decided here, not per game, so every
  * game feels the same under the thumbs:
- *   one stick               → right
- *   one stick + buttons     → stick right, buttons left
+ *   one stick               → left
+ *   one stick + buttons     → stick left, buttons right
  *   two sticks              → one each side
  *   two sticks + buttons    → one each side, buttons in the middle
  *   buttons only            → right
- * The first stick also answers to WASD / arrow keys, for testing on a desktop.
+ * Convention for every game: the first stick is movement (left thumb), the second is aiming (right
+ * thumb), so list `sticks: ["move", "aim"]` in that order. The first stick also answers to WASD / arrow keys, for testing on a desktop.
  */
 export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string] | [string, string]; buttons?: ButtonDef[] }) {
   return (zones: Zones, link: Link): Cleanup => {
@@ -129,8 +130,8 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
       put(zones.right, stick(sticks[1], false));
       if (buttons.length) put(zones.mid, cluster());
     } else if (sticks.length === 1) {
-      put(zones.right, stick(sticks[0], true));
-      if (buttons.length) put(zones.left, cluster());
+      put(zones.left, stick(sticks[0], true));
+      if (buttons.length) put(zones.right, cluster());
     } else if (buttons.length) put(zones.right, cluster());
 
     // ~30 Hz, only when something changed; releasing always sends the neutral state

@@ -21,8 +21,9 @@ exists.
   view (own layout). Add a game: new file in `games/`, add it to `games`; the home page lists it.
 - `apps/web/src/controls.ts` — controller kit. A game's `controller` is `controls({ sticks?, buttons? })`
   (or any `(zones, link, me) => Cleanup` filling the phone's `left`/`mid`/`right` zones). Placement is
-  fixed by rule: one stick → right; stick + buttons → buttons left; two sticks → left/right, buttons
-  middle; buttons only → right. The host's `onInput` gets `{ [id]: {x,y} | boolean }` (null = dropped).
+  fixed by rule: one stick → left; stick + buttons → buttons right; two sticks → left/right, buttons
+  middle; buttons only → right. Rule for every game: left stick = movement, right stick = aiming
+  (`sticks: ["move", "aim"]`, only if the game aims). The host's `onInput` gets `{ [id]: {x,y} | boolean }` (null = dropped).
   Check: `e2e/controls.mjs` (dev server only).
 - The session flow is shared, not per game: `Room` (net.ts) owns names, ready, the 5 s
   countdown and the phase (`lobby → countdown → playing → ended`); `host.ts` is the big-screen

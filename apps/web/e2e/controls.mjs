@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 const APP = process.env.APP ?? "http://localhost:5173/";
 const SHOTS = process.env.SHOTS ?? "/tmp/e2e";
 const layouts = {
-  "one-stick": { sticks: ["a"], at: { right: 1, left: 0, mid: 0 } },
+  "one-stick": { sticks: ["a"], at: { right: 0, left: 1, mid: 0 } },
   "stick+buttons": { sticks: ["a"], buttons: [{ id: "x", label: "A" }, { id: "y", label: "B" }], at: { right: 1, left: 1, mid: 0 } },
   "two-sticks": { sticks: ["a", "b"], at: { right: 1, left: 1, mid: 0 } },
   "two-sticks+buttons": { sticks: ["a", "b"], buttons: [{ id: "x", label: "A" }, { id: "y", label: "B" }], at: { right: 1, left: 1, mid: 1 } },

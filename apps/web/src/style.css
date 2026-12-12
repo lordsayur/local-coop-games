@@ -50,10 +50,11 @@ a {
   position: relative;
   overflow: hidden;
   --pw: clamp(300px, 28vw, 440px);
+  --bar: 3rem;
 }
 .stage {
   position: absolute;
-  inset: 0;
+  inset: var(--bar) 0 0 0;
 }
 /* while players gather, the arena sits beside the join panel instead of under it */
 .host[data-phase="lobby"] .stage,
@@ -62,7 +63,7 @@ a {
 }
 .panel {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: var(--bar) auto 0 0;
   width: var(--pw);
   padding: 1rem;
   display: flex;
@@ -465,16 +466,27 @@ button:focus-visible,
   }
 }
 
-/* mid-round: the join panel is hidden, so Stop floats over the corner of the stage */
-.stop {
-  position: fixed;
-  top: 1rem;
-  right: 1rem;
+/* the same header on every game: its name, and Stop while a round is on */
+.bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--bar);
   z-index: 5;
-  padding: 0.5rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1rem;
+  background: #0b0e18;
+  border-bottom: 1px solid #ffffff22;
+}
+.title {
+  font-size: 1.1rem;
+}
+.stop {
+  padding: 0.35rem 0.9rem;
   border: 1px solid #ffffff55;
   border-radius: 8px;
-  background: #000a;
+  background: #ffffff18;
   color: inherit;
   font: inherit;
   cursor: pointer;

@@ -9,11 +9,12 @@ import { newSession, peerSpec, Room } from "./net";
  */
 export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   app.className = "host";
-  app.innerHTML = `<div class="stage"></div>
+  app.innerHTML = `<header class="bar"><b class="title"></b><button class="stop" hidden>■ Stop game</button></header>
+    <div class="stage"></div>
     <aside class="panel"><canvas class="qr"></canvas><b class="code"></b><small class="url"></small>
       <span class="status">Opening room…</span><ul class="players"></ul>
       <div class="actions"><button class="new">New session</button><a href="#/">← all games</a></div></aside>
-    <button class="stop" hidden>■ Stop game</button><div class="count" hidden></div><div class="over" hidden></div>`;
+    <div class="count" hidden></div><div class="over" hidden></div>`;
   const q = <T extends HTMLElement>(s: string) => app.querySelector<T>(s)!;
   const stage = q(".stage");
   const status = q(".status");
@@ -21,6 +22,7 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   const count = q(".count");
   const over = q(".over");
   const stop = q(".stop");
+  q(".title").textContent = game.title;
   const room = new Room(game.id);
   stop.onclick = () => room.toLobby(); // abandon the round, same players, everyone readies again
   app.dataset.phase = room.phase; // lobby layout from the first frame

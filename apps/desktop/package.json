@@ -26,7 +26,7 @@
     "productName": "Local Co-op Games",
     "files": ["main.mjs", "server.mjs"],
     "extraResources": [{ "from": "../web/dist", "to": "web" }],
-    "linux": { "target": "AppImage", "category": "Game" },
+    "linux": { "target": "AppImage", "executableName": "local-coop-games", "category": "Game" },
     "win": { "target": "portable" },
     "mac": { "target": "dmg", "category": "public.app-category.games" }
   }

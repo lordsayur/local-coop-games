@@ -1,0 +1,12 @@
+# Keep the graph on this project's code. The Claude Code Game Studios framework
+# (agents, skills, docs, templates) and build output would otherwise dominate it.
+.claude/
+.agents/
+docs/
+design/
+production/
+studio-tests/
+tools/
+prototypes/
+**/dist/
+**/node_modules/

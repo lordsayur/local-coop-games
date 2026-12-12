@@ -27,7 +27,9 @@ becomes that game's controller. Host and phones talk peer to peer (WebRTC via
 
 Sessions are forgiving. A phone that locks or reloads reconnects by itself and gets the same
 player back (it keeps a device token). The host screen keeps its room code and seats across a
-reload, so after a dev reload the phones just reconnect, with no rescan. A phone that stays away
+reload, so after a dev reload the phones just reconnect, with no rescan. A game can also keep
+its own state across that reload (`room.saveState()` / `room.state`): the test game keeps
+player positions. A phone that stays away
 keeps its seat for as long as the session lasts. The session ends only on **New session** or
 when the host goes back to the main page: either one tells the phones and the next host screen
 gets a new code. Each player in the host panel shows its connection: LAN, internet or relay.

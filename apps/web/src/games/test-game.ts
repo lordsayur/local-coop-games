@@ -44,6 +44,9 @@ export const testGame: Game = {
       scene.add(m);
     }
 
+    // Positions survive a host reload (room.state); anyone not back yet keeps their saved spot.
+    type Saved = Record<string, [number, number]>;
+    const saved: Saved = (room.state as { pos?: Saved } | undefined)?.pos ?? {};
     const avatars = new Map<string, { mesh: THREE.Group; ix: number; iz: number }>();
     room.onJoin = (p) => {
       const g = new THREE.Group();
@@ -55,7 +58,9 @@ export const testGame: Game = {
       const nose = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.4), new THREE.MeshStandardMaterial({ color: 0xffffff }));
       nose.position.set(0, 1.15, 0.4);
       g.add(body, head, nose);
-      g.position.set(-HALF_W + 2 + p.index, 0, HALF_D - 2 - (p.index % 3));
+      const at = saved[p.id];
+      if (Array.isArray(at) && at.every(Number.isFinite)) g.position.set(at[0], 0, at[1]);
+      else g.position.set(-HALF_W + 2 + p.index, 0, HALF_D - 2 - (p.index % 3));
       scene.add(g);
       avatars.set(p.id, { mesh: g, ix: 0, iz: 0 });
     };
@@ -78,6 +83,7 @@ export const testGame: Game = {
     resize();
 
     let last = performance.now();
+    let lastSave = last;
     let raf = 0;
     const tick = (now: number) => {
       const dt = Math.min((now - last) / 1000, 0.1);
@@ -99,6 +105,11 @@ export const testGame: Game = {
           }
         }
         if (a.ix || a.iz) a.mesh.rotation.y = Math.atan2(a.ix, a.iz);
+      }
+      if (now - lastSave > 500) {
+        lastSave = now;
+        for (const [id, a] of avatars) saved[id] = [+a.mesh.position.x.toFixed(2), +a.mesh.position.z.toFixed(2)];
+        room.saveState({ pos: saved });
       }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(tick);

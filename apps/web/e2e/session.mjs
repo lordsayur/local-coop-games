@@ -1,6 +1,6 @@
 // End-to-end check of the session rules (same setup as join.mjs):
 //  1. a phone that closes and reopens gets its seat back: no zombie, no new player
-//  2. a host reload keeps the room code and seats; the phone reconnects by itself
+//  2. a host reload keeps the room code, seats and positions; the phone reconnects by itself
 //  3. "New session" gives a new code and tells the phone the session ended
 //  4. leaving for the main page ends the session too; seats are never timed out
 import { chromium } from "playwright";
@@ -39,12 +39,24 @@ try {
   await host.waitForFunction(() => document.querySelectorAll(".players li").length === 2 && !document.querySelector(".away"));
   assert.equal((await players(host)).length, 2, "zombie player left behind");
 
-  // 2. host reload: same code, phones reconnect to their old seats
+  // walk Player 1 up (open floor from the spawn), remember where they stand
+  const pos = async () => host.evaluate(() => Object.values(JSON.parse(localStorage.getItem("lcg-session-test-game")).state.pos)[0][1]);
+  await a.keyboard.down("ArrowUp");
+  await host.waitForTimeout(1000);
+  await a.keyboard.up("ArrowUp");
+  await host.waitForTimeout(800);
+  const x1 = await pos();
+  assert.ok(x1 < 2, `avatar did not move (z=${x1})`);
+
+  // 2. host reload: same code, phones reconnect to their old seats, avatars stay where they were
   await host.reload();
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join", null, { timeout: 20000 });
   assert.equal(await host.textContent(".code"), code, "code changed on reload");
   await host.waitForFunction(() => document.querySelectorAll(".players li").length === 2 && !document.querySelector(".away"), null, { timeout: 30000 });
   assert.equal(await bb.textContent("header"), "Player 2");
+  await host.waitForTimeout(1500);
+  const x2 = await pos();
+  assert.ok(Math.abs(x2 - x1) < 0.5, `position reset on reload (${x1} -> ${x2})`);
 
   // 3. new session: new code, phones told it is over
   await host.click(".new");

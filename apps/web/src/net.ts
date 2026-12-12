@@ -63,6 +63,8 @@ const SESSION_TTL_MS = 12 * 3600_000;
 interface Session {
   code: string;
   seats: Record<string, number>;
+  /** Whatever the game chose to keep (positions, scores…): survives a host reload. */
+  state?: unknown;
   at: number;
 }
 const sessionKey = (game: string) => `lcg-session-${game}`;
@@ -86,6 +88,8 @@ export class Room {
   onInput: (p: Player, d: unknown) => void = () => {};
   /** A player's connection state or route changed (for the UI). */
   onUpdate: (p: Player) => void = () => {};
+  /** The game's saved state from before a reload; `undefined` in a new session. Untrusted: validate it. */
+  state: unknown;
   private seats: Record<string, number>;
   private restored: boolean;
   private conns = new Map<string, DataConnection>();
@@ -97,12 +101,19 @@ export class Room {
     this.restored = !!s;
     this.code = s?.code ?? makeCode();
     this.seats = s?.seats ?? {};
+    this.state = s?.state;
     this.save();
   }
 
   private save() {
-    const s: Session = { code: this.code, seats: this.seats, at: Date.now() };
+    const s: Session = { code: this.code, seats: this.seats, state: this.state, at: Date.now() };
     localStorage.setItem(sessionKey(this.game), JSON.stringify(s));
+  }
+
+  /** Persist game state (JSON-able) with the session. Call it throttled, not every frame. */
+  saveState(state: unknown) {
+    this.state = state;
+    this.save();
   }
 
   /** Resolves once the room is reachable; rejects if the peer server is not. */
@@ -125,6 +136,7 @@ export class Room {
             this.restored = false;
             this.code = makeCode();
             this.seats = {};
+            this.state = undefined; // a different room: the old state is not ours
             this.save();
             attempt();
           }

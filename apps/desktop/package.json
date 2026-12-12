@@ -21,6 +21,7 @@
   },
   "build": {
     "electronVersion": "39.8.10",
+    "publish": { "provider": "github", "owner": "lordsayur", "repo": "local-coop-games" },
     "appId": "fyi.lordsayur.localcoopgames",
     "productName": "Local Co-op Games",
     "files": ["main.mjs", "server.mjs"],

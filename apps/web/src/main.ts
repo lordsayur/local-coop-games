@@ -43,7 +43,6 @@ function host(game: (typeof games)[number]) {
   const room = new Room(game.id);
   const stopGame = game.host(q(".stage"), room);
   const onJoin = room.onJoin;
-  const onLeave = room.onLeave;
   const render = () => {
     list.innerHTML = [...room.players.values()]
       .map((p) => {
@@ -53,14 +52,9 @@ function host(game: (typeof games)[number]) {
       .join("");
   };
   room.onJoin = (p) => (onJoin(p), render());
-  room.onLeave = (p) => (onLeave(p), render());
   room.onUpdate = render;
-  // Same code survives a reload, so phones just reconnect. This is the explicit reset.
-  q(".new").onclick = () => {
-    room.end();
-    newSession(game.id);
-    setTimeout(route, 300); // let the "session ended" message reach the phones first
-  };
+  // Explicit reset: the cleanup below ends the session (phones are told) and the new Room gets a new code.
+  q(".new").onclick = route;
 
   room.open().then(
     () => {
@@ -76,7 +70,9 @@ function host(game: (typeof games)[number]) {
   );
   const bye = () => room.close(); // closing the tab: tell phones at once, not after a timeout
   addEventListener("pagehide", bye);
-  cleanup = () => (stopGame(), room.close(), removeEventListener("pagehide", bye));
+  // Leaving this screen (main page, New session) ends the session. A reload does not: it only
+  // fires pagehide, so the code and seats are kept and the phones reconnect.
+  cleanup = () => (stopGame(), room.end(), newSession(game.id), removeEventListener("pagehide", bye));
 }
 
 function play(game: (typeof games)[number], roomCode: string) {

@@ -57,7 +57,8 @@ async function routeOf(pc: RTCPeerConnection): Promise<Route | undefined> {
 }
 
 // --- host session: the room code and seats survive a page reload -------------------------
-const GRACE_MS = 30_000; // a phone gone this long loses its seat
+// Seats are never timed out: a phone that is away keeps its seat until the session ends
+// (New session, or the host leaving its game screen). The TTL only drops a stale saved room.
 const SESSION_TTL_MS = 12 * 3600_000;
 interface Session {
   code: string;
@@ -81,7 +82,6 @@ export class Room {
   code: string;
   players = new Map<string, Player>();
   onJoin: (p: Player) => void = () => {};
-  onLeave: (p: Player) => void = () => {};
   /** `null` = the phone disconnected: treat as hands off the controls. */
   onInput: (p: Player, d: unknown) => void = () => {};
   /** A player's connection state or route changed (for the UI). */
@@ -89,7 +89,6 @@ export class Room {
   private seats: Record<string, number>;
   private restored: boolean;
   private conns = new Map<string, DataConnection>();
-  private graces = new Map<string, ReturnType<typeof setTimeout>>();
   private peer?: Peer;
   private closed = false;
 
@@ -113,11 +112,7 @@ export class Room {
       const attempt = () => {
         if (this.closed) return;
         const peer = (this.peer = new Peer(`lcg-${this.code}`, peerOptions()));
-        peer.on("open", () => {
-          resolve();
-          // seats of phones that never came back after a host reload are released
-          setTimeout(() => this.prune(), GRACE_MS);
-        });
+        peer.on("open", () => resolve());
         peer.on("connection", (c) => this.accept(c));
         // lost the signalling server (wifi blip): new phones could not join until we re-register
         peer.on("disconnected", () => setTimeout(() => !peer.destroyed && peer.reconnect(), 1000));
@@ -139,11 +134,6 @@ export class Room {
     });
   }
 
-  private prune() {
-    for (const t of Object.keys(this.seats)) if (!this.players.has(t)) delete this.seats[t];
-    this.save();
-  }
-
   private seat(token: string): number {
     if (this.seats[token] !== undefined) return this.seats[token];
     const used = new Set(Object.values(this.seats));
@@ -163,7 +153,6 @@ export class Room {
       const old = this.conns.get(token);
       this.conns.set(token, c);
       old?.close(); // a returning phone replaces its dead connection: no zombie
-      clearTimeout(this.graces.get(token));
       let p = this.players.get(token);
       const isNew = !p;
       if (!p) {
@@ -202,19 +191,9 @@ export class Room {
       p.route = undefined;
       this.onInput(p, null);
       this.onUpdate(p);
-      this.graces.set(token, setTimeout(() => this.remove(token), GRACE_MS));
     };
     c.on("close", drop);
     c.on("error", drop);
-  }
-
-  private remove(token: string) {
-    const p = this.players.get(token);
-    this.players.delete(token);
-    this.conns.delete(token);
-    delete this.seats[token];
-    this.save();
-    if (p) this.onLeave(p);
   }
 
   /** Send game data to one phone (e.g. to vibrate or change its layout). */
@@ -230,7 +209,6 @@ export class Room {
 
   close() {
     this.closed = true;
-    for (const t of this.graces.values()) clearTimeout(t);
     this.peer?.destroy();
   }
 }

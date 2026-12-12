@@ -28,8 +28,9 @@ becomes that game's controller. Host and phones talk peer to peer (WebRTC via
 Sessions are forgiving. A phone that locks or reloads reconnects by itself and gets the same
 player back (it keeps a device token). The host screen keeps its room code and seats across a
 reload, so after a dev reload the phones just reconnect, with no rescan. A phone that stays away
-for 30 s loses its seat. **New session** on the host screen starts over with a new code and tells
-the phones. Each player in the host panel shows its connection: LAN, internet or relay.
+keeps its seat for as long as the session lasts. The session ends only on **New session** or
+when the host goes back to the main page: either one tells the phones and the next host screen
+gets a new code. Each player in the host panel shows its connection: LAN, internet or relay.
 
 By default the PeerJS cloud brokers the first handshake. To keep everything on your own
 network, run a local PeerJS server and point the app at it:

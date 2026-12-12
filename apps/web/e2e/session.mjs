@@ -2,6 +2,7 @@
 //  1. a phone that closes and reopens gets its seat back: no zombie, no new player
 //  2. a host reload keeps the room code and seats; the phone reconnects by itself
 //  3. "New session" gives a new code and tells the phone the session ended
+//  4. leaving for the main page ends the session too; seats are never timed out
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
@@ -50,8 +51,18 @@ try {
   await host.waitForFunction((old) => document.querySelector(".status")?.textContent === "Scan to join" && document.querySelector(".code")?.textContent !== old, code, { timeout: 20000 });
   await a.waitForFunction(() => document.querySelector("header")?.textContent?.startsWith("Session ended"));
   assert.equal((await players(host)).length, 0);
+
+  // 4. a phone joins the new session, then the host goes to the main page and back
+  const code2 = await host.textContent(".code");
+  await a.goto(await host.textContent(".url"));
+  await host.waitForSelector(".players li");
+  await host.evaluate(() => (location.hash = "#/"));
+  await a.waitForFunction(() => document.querySelector("header")?.textContent?.startsWith("Session ended"));
+  await host.evaluate(() => (location.hash = "#/host/test-game"));
+  await host.waitForFunction((old) => document.querySelector(".status")?.textContent === "Scan to join" && document.querySelector(".code")?.textContent !== old, code2, { timeout: 20000 });
+  assert.equal((await players(host)).length, 0);
   assert.deepEqual(errors, []);
-  console.log("ok: rejoin keeps seat, reload keeps session, new session resets");
+  console.log("ok: rejoin keeps seat, reload keeps session, new session and main page end it");
 } finally {
   await b.close();
 }

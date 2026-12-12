@@ -59,11 +59,6 @@ export const testGame: Game = {
       scene.add(g);
       avatars.set(p.id, { mesh: g, ix: 0, iz: 0 });
     };
-    room.onLeave = (p) => {
-      const a = avatars.get(p.id);
-      if (a) scene.remove(a.mesh);
-      avatars.delete(p.id);
-    };
     room.onInput = (p, d) => {
       const a = avatars.get(p.id);
       const v = (d ?? { x: 0, y: 0 }) as { x?: number; y?: number }; // null = phone dropped: stand still

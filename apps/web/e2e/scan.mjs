@@ -72,7 +72,7 @@ try {
   await phone.waitForURL(/#\/play\/[A-Z0-9]{5}$/, { timeout: 20000 });
   await host.waitForFunction(() => [...document.querySelectorAll(".players .name")].some((e) => e.textContent === "Zed"), null, { timeout: 20000 });
   assert.equal(await phone.inputValue(".name"), "Zed");
-  assert.equal(await phone.textContent("#app header"), "Coin Clash");
+  assert.equal(await phone.textContent("#app header .title"), "Coin Clash");
   assert.equal(pctx.pages().length, 1, "scanning opened another page");
 
   // the session ends: the phone offers Scan in the same page

@@ -47,11 +47,25 @@ exists.
   brand, "All games", "Join with phone", theme switch; a game puts its title in `.crumb` and Stop in `.slot`.
   Themes: `theme.ts` + CSS variables (`:root[data-theme="light"]`), dark default, saved as `lcg-theme`. Style: chunky
   "toy block" buttons (hard under-shadow) on a faceted low-poly backdrop. 3D games should be flat-shaded low-poly
-  and recolour on the `themechange` event. Models are authored in Blender and live in `public/models/*.glb`
-  (material names are the contract; see `coin-clash-host.ts`).
-- Coin Clash (`games/coin-clash*.ts`): 32x18 field, camera zooms to fit the stage, 31 coins, three platform tiers
-  (a jump rises 1.84: tier 2.5 is reachable only from tier 1, tier 4 only from tier 2). Players are solid; pushing
-  needs contact and steering into the other player. Dev-only `window.__lcg` hooks drive `e2e/flow.mjs`.
+  and recolour on the `themechange` event. Models are built in code (see `coin-clash-art.ts`): low-poly boxes and
+  cylinders with detail, static scenery merged per material, repeats instanced. Light it like a real scene: ACES tone
+  mapping, image-based light (RoomEnvironment), soft shadows, a little bloom. Vertex colours are sRGB: convert them.
+- Theme for every game (a game may override it): Brunei kampong, in the spirit of Upin & Ipin. Wooden stilt-style houses
+  with tiled roofs, a garage, a balai (open hut), palms, warm lamps and fireflies at night.
+- Coin Clash (`games/coin-clash*.ts`): a kampong in 38x24. `coin-clash-map.ts` is the level as data plus pure maths
+  (platforms, bridges, props, `floorAt`, `hides`, coin spots); `coin-clash-art.ts` builds every model from that data
+  (so collision always matches the look); `coin-clash-host.ts` renders and runs it. Movable props (takraw balls, barrels,
+  boxes, chickens that flee) are circles with mass: players shove them by walking, Push throws them. Platform tiers rise 1.5
+  (a jump rises 1.84): the house is porch 1 -> roof 2.5 -> loft 4, plus a garage (the car is its step), a balai, crate towers.
+  Coin value: ground 1, big platforms 5, narrow ones 10 (`v` per block); each bridge holds one 10 in the middle.
+  Two swinging rope bridges roll side to side with no rails and slide you off. Controls: stick + Jump + Push. Push is a hand
+  shoved forward: it lands only within 1.8 m and in front (you face where you last steered), and throws the victim ~3.7 m,
+  enough to leave a platform; 0.8 s cooldown on the wall clock (frame time is clamped, the clock is not). Players are solid
+  but walking into someone does not shove. A round is 120 s (day for 60, night for 60: one light plays sun then moon, and
+  the clock dial shows both); it ends at 0:00 or when the last coin goes. Score is points, not coins. A see-through outline
+  of a player shows over any platform hiding them. Effects: instanced particles (jump dust, landing dust/ring/camera thump
+  after a fall, push sparks, pickup sparks and a floating "+5"). Coins stand upright and only spin on their own axis.
+  Camera tilts 0.7 rad. Dev-only `window.__lcg` hooks (teleport, input, hit, face, warp, ghost...) drive `e2e/flow.mjs`.
 - Routes are hash-based (`#/`, `#/host/<game>`, `#/play/<code>`, `#/join[/scan]`) so any
   static host works. `join.ts` is the phone's front door (name, in-page camera scan with
   `jsqr`, room-code entry). A scanned QR code is untrusted: `parseJoin` takes only the room
@@ -65,7 +79,8 @@ exists.
   PeerJS cloud. A custom server also drops STUN (LAN-only, works offline).
 - Checks (Playwright; header of each lists setup): `e2e/join.mjs` (join, move, drop),
   `e2e/session.mjs` (rejoin keeps seat, host reload keeps code and positions, new session),
-  `e2e/flow.mjs` (names, ready, countdown, coins, summary, play again; dev server only),
+  `e2e/flow.mjs` (names, ready, countdown, push, overlay, coin values, time limit, summary, play again; dev server only),
+  `e2e/map.mjs` (Coin Clash level data; no browser, Node 22.18+),
   `e2e/controls.mjs` (stick/button placement and input), `e2e/scan.mjs` (typing, saved name, fake-camera scan, scan again after a session, manifest,
   offline reload). Run from the repo root with `npm i --no-save playwright` done.
   Screenshots matter: layout bugs do not fail these, so look at `flow.mjs`'s output.

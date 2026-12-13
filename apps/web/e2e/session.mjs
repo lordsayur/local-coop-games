@@ -47,7 +47,7 @@ try {
   await a.keyboard.up("ArrowUp");
   await host.waitForTimeout(800);
   const x1 = await pos();
-  assert.ok(x1 < 2, `avatar did not move (z=${x1})`);
+  assert.ok(x1 < 10, `avatar did not move (z=${x1})`); // spawns on the front edge, z 10.8
 
   // 2. host reload: same code, phones reconnect to their old seats, avatars stay where they were
   await host.reload();
@@ -62,7 +62,7 @@ try {
   // 3. new session: new code, phones told it is over
   await host.click(".new");
   await host.waitForFunction((old) => document.querySelector(".status")?.textContent === "Scan to join" && document.querySelector(".code")?.textContent !== old, code, { timeout: 20000 });
-  await a.waitForFunction(() => document.querySelector("#app header")?.textContent?.startsWith("Session ended"));
+  await a.waitForFunction(() => document.querySelector("#app header .title")?.textContent?.startsWith("Session ended"));
   assert.equal((await players(host)).length, 0);
 
   // 4. a phone joins the new session, then the host goes to the main page and back
@@ -70,7 +70,7 @@ try {
   await a.goto(await host.textContent(".url"));
   await host.waitForSelector(".players li");
   await host.evaluate(() => (location.hash = "#/"));
-  await a.waitForFunction(() => document.querySelector("#app header")?.textContent?.startsWith("Session ended"));
+  await a.waitForFunction(() => document.querySelector("#app header .title")?.textContent?.startsWith("Session ended"));
   await host.evaluate(() => (location.hash = "#/host/coin-clash"));
   await host.waitForFunction((old) => document.querySelector(".status")?.textContent === "Scan to join" && document.querySelector(".code")?.textContent !== old, code2, { timeout: 20000 });
   assert.equal((await players(host)).length, 0);

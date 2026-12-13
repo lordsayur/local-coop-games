@@ -2,45 +2,41 @@ import { games, type Cleanup, type Game } from "./games";
 import { joinRoom, type Link, type PhoneState, type Status, type Welcome } from "./net";
 
 /**
- * The phone shell, the same for every game: name + Ready/Wait buttons while players gather,
+ * The phone shell, the same for every game: name (editable, pencil icon) and Ready in the header; once ready the controller gives way to one Unready button until the round starts;
  * the game's own controller in the lobby and in the round, and a message otherwise.
  */
 export function phone(app: HTMLElement, roomCode: string): Cleanup {
   app.className = "play";
-  app.innerHTML = `<header>Joining ${roomCode.replace(/[^A-Z0-9]/gi, "")}…</header>
-    <div class="deck"><div class="zone left"></div>
-      <div class="zone mid"><section class="gather" hidden>
-        <input class="name" maxlength="16" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Your name" />
-        <button class="ready"></button><p class="hint"></p>
-      </section></div>
-      <div class="zone right"></div></div>
+  app.innerHTML = `<header><b class="title">Joining ${roomCode.replace(/[^A-Z0-9]/gi, "")}…</b>
+      <label class="who"><input class="name" maxlength="16" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Your name (tap to edit)" />
+        <svg class="pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></label>
+      <button class="ready" hidden>Ready</button></header>
+    <div class="deck"><div class="zone left"></div><div class="zone mid"></div><div class="zone right"></div></div>
+    <section class="waiting" hidden><button class="unready">Unready</button><p class="hint"></p></section>
     <div class="rotate" role="alert"><b>↻</b>Turn your phone sideways to play</div>`;
   const header = app.querySelector<HTMLElement>("header")!;
-  const gather = app.querySelector<HTMLElement>(".gather")!;
+  const titleEl = app.querySelector<HTMLElement>(".title")!;
   const input = app.querySelector<HTMLInputElement>(".name")!;
   const button = app.querySelector<HTMLButtonElement>(".ready")!;
+  const unready = app.querySelector<HTMLButtonElement>(".unready")!;
+  const waiting = app.querySelector<HTMLElement>(".waiting")!;
   const hint = app.querySelector<HTMLElement>(".hint")!;
   const deck = app.querySelector<HTMLElement>(".deck")!;
   const zones = { left: deck.querySelector<HTMLElement>(".left")!, mid: deck.querySelector<HTMLElement>(".mid")!, right: deck.querySelector<HTMLElement>(".right")! };
-  // everything a controller or message put on the deck, but not the name/Ready panel
-  const clearDeck = () => {
-    zones.left.replaceChildren();
-    zones.right.replaceChildren();
-    zones.mid.replaceChildren(gather);
-  };
+  // everything a controller or message put on the deck
+  const clearDeck = () => Object.values(zones).forEach((z) => z.replaceChildren());
 
   let link: Link | undefined;
   let game: Game | undefined; // the host says which game this room is, whatever the link said
   let dead = false;
   let lock: WakeLockSentinel | undefined;
   let color = "#555";
-  let ready = false;
   let view: Cleanup = () => {};
   let kind = "";
 
-  // The player's name is shown once, in the field below; the bar carries colour and the game.
+  // The bar carries the colour, the game, the (editable) name and Ready.
   const title = (s: Status) => {
-    header.textContent = { connected: game?.title ?? "", reconnecting: "Reconnecting…", ended: "Session ended. Scan the new QR code." }[s];
+    titleEl.textContent = { connected: game?.title ?? "", reconnecting: "Reconnecting…", ended: "Session ended. Scan the new QR code." }[s];
     header.style.background = s === "connected" ? color : "#555";
     deck.style.opacity = s === "connected" ? "1" : "0.35";
   };
@@ -51,28 +47,29 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
     view = () => {};
     kind = "";
     deck.style.opacity = "1";
+    deck.hidden = false;
     clearDeck();
-    gather.hidden = false; // keep the name editable even when the session is over
-    button.hidden = hint.hidden = true;
+    waiting.hidden = button.hidden = true; // the name stays editable even when the session is over
     const p = document.createElement("p");
     p.className = "note";
     p.textContent = text;
     const scan = document.createElement("button");
-    scan.className = "ready";
+    scan.className = "scan";
     scan.textContent = "Scan the new QR code";
     scan.onclick = () => (location.hash = "#/join/scan");
     zones.mid.append(p, scan);
   };
 
   const onState = (s: PhoneState) => {
-    ready = s.ready;
     title("connected");
     const gathering = s.phase === "lobby" || s.phase === "countdown";
-    gather.hidden = !(gathering || s.phase === "ended"); // the name stays editable after a game
-    button.hidden = hint.hidden = !gathering;
-    button.textContent = s.ready ? "Wait, not ready" : "Ready";
-    button.className = `ready ${s.ready ? "on" : ""}`;
-    hint.textContent = s.phase === "countdown" ? `Starting in ${s.secs}…` : s.ready ? "Waiting for the others…" : "Tap Ready when you are set.";
+    const waits = gathering && s.ready; // ready: the controller steps aside, one Unready button stays
+    button.hidden = !gathering || s.ready;
+    waiting.hidden = !waits;
+    deck.hidden = waits;
+    input.readOnly = s.phase === "playing"; // no accidental renames mid-round
+    header.classList.toggle("lock", input.readOnly);
+    hint.textContent = s.phase === "countdown" ? `Starting in ${s.secs}…` : "Waiting for the others…";
     if (document.activeElement !== input) input.value = s.name; // never overwrite while typing
 
     // which controller belongs to this phase; a new kind swaps it, the same kind keeps it running
@@ -103,7 +100,8 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") input.blur();
   });
-  button.onclick = () => link?.setReady(!ready);
+  button.onclick = () => link?.setReady(true);
+  unready.onclick = () => link?.setReady(false);
 
   // Controllers are landscape. Android can lock it (installed app or fullscreen); iPhone Safari
   // cannot, so the stylesheet also covers a portrait phone with a "turn your phone" screen.
@@ -153,7 +151,7 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
       keepAwake();
     },
     (e: Error) => {
-      header.textContent = "Couldn't join";
+      titleEl.textContent = "Couldn't join";
       deadEnd(e.message ?? String(e));
     },
   );

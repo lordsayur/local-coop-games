@@ -579,33 +579,59 @@ button:active,
 }
 .play header {
   grid-column: 1 / -1;
-  padding: 0.6rem;
-  text-align: center;
-  font-weight: 900;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.8rem;
   background: #555;
   color: #111;
   border-radius: 0 0 22px 22px;
   box-shadow: 0 5px 0 var(--edge);
 }
-.gather {
-  display: grid;
-  gap: 0.7rem;
-  padding: 1rem;
+.play header .title {
+  flex: 1;
+  font-weight: 900;
 }
-.gather input {
-  padding: 0.7rem 0.9rem;
-  border: 3px solid var(--edge);
-  border-radius: 14px;
-  background: var(--surface);
-  color: inherit;
+.who {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.1rem 0.7rem;
+  border-radius: 999px;
+  background: #fffc;
+  box-shadow: inset 0 0 0 2px #0002;
+}
+.who:focus-within {
+  box-shadow: 0 0 0 3px var(--focus);
+}
+.who input {
+  width: 8.5rem;
+  min-width: 0;
+  padding: 0.35rem 0;
+  border: 0;
+  background: transparent;
+  color: #111;
   font: inherit;
   font-weight: 800;
-  font-size: 18px; /* 16px+ stops iOS zooming into the field */
-  text-align: center;
+  font-size: 17px; /* 16px+ stops iOS zooming into the field */
   user-select: text;
   -webkit-user-select: text;
 }
-.ready {
+.who input:focus {
+  outline: none;
+}
+.pencil {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: #111;
+  opacity: 0.75;
+}
+.lock .pencil {
+  display: none;
+}
+.ready,
+.unready,
+.play .scan {
   padding: 1rem;
   border-radius: 18px;
   background: var(--sheen), var(--good);
@@ -614,18 +640,26 @@ button:active,
   font-size: 1.3rem;
   font-weight: 900;
 }
-.ready.on {
+header .ready {
+  padding: 0.5rem 1.2rem;
+  border-radius: 14px;
+  font-size: 1.1rem;
+  box-shadow: 0 4px 0 var(--good-edge);
+}
+.unready {
+  padding: 1.2rem 2.4rem;
   background: var(--sheen), var(--warn);
   box-shadow: 0 6px 0 var(--warn-edge);
 }
-.ready:hover {
-  box-shadow: 0 8px 0 var(--good-edge);
+.ready:active,
+.unready:active {
+  transform: translateY(3px);
 }
-.ready.on:hover {
-  box-shadow: 0 8px 0 var(--warn-edge);
-}
-.ready:active {
-  box-shadow: 0 1px 0 var(--good-edge);
+.waiting {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1rem;
 }
 .hint {
   margin: 0;
@@ -863,4 +897,78 @@ button:active,
 .modes .mode:hover,
 .modes .mode:active {
   transform: none;
+}
+
+/* Coin Clash: round clock with the sun and moon, floating "+5" */
+.clock {
+  position: absolute;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  padding: 0.5rem 0.9rem 0.6rem;
+  border-radius: 18px;
+  background: var(--sheen), var(--surface);
+  box-shadow: 0 5px 0 var(--edge);
+  pointer-events: none;
+}
+.clock b {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.clock.low b {
+  color: #ff5a5a;
+  animation: tick 0.5s steps(2) infinite;
+}
+@keyframes tick {
+  50% {
+    opacity: 0.4;
+  }
+}
+.sky {
+  position: relative;
+  width: 150px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 75px 75px 8px 8px;
+  background: var(--sky, #6fa8ff);
+  box-shadow: inset 0 -10px 0 #0003;
+}
+.sky i {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  border-radius: 50%;
+}
+.sky .sun {
+  background: #ffd54a;
+  box-shadow: 0 0 12px #ffb300;
+}
+.sky .moon {
+  background: #f4f1de;
+  box-shadow: 0 0 10px #fff8;
+}
+.pop {
+  position: absolute;
+  font-size: 1.7rem;
+  font-weight: 900;
+  text-shadow: 0 2px 0 #000b, 0 0 8px #000a;
+  pointer-events: none;
+  animation: pop 0.9s ease-out forwards;
+}
+@keyframes pop {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  25% {
+    transform: translate(-50%, -90%) scale(1.25);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -230%) scale(1);
+  }
 }

@@ -46,6 +46,8 @@ export interface Player {
   inRound: boolean;
   connected: boolean;
   route?: Route;
+  /** Spawned on the host with Ctrl+P for testing: no phone behind it. */
+  bot?: boolean;
 }
 /** What the host tells one phone, whenever anything about the session or that player changes. */
 export interface PhoneState {
@@ -266,6 +268,27 @@ export class Room {
     };
     c.on("close", drop);
     c.on("error", drop);
+  }
+
+  /** Testing: seat a phoneless player (never ready, no input). Not saved with the session. */
+  addBot(): Player {
+    const used = new Set([...Object.values(this.seats), ...[...this.players.values()].map((p) => p.index)]);
+    let index = 0;
+    while (used.has(index)) index++;
+    const p: Player = { id: `bot-${index}-${Date.now()}`, index, color: COLORS[index % COLORS.length], name: `Bot ${index + 1}`, ready: false, inRound: false, connected: true, bot: true };
+    this.players.set(p.id, p);
+    this.onJoin(p);
+    this.recheck();
+    this.sync();
+    return p;
+  }
+
+  /** Testing: flip a bot's ready flag (a phone does this for real players). */
+  toggleBot(p: Player) {
+    if (!p.bot || (this.phase !== "lobby" && this.phase !== "countdown")) return;
+    p.ready = !p.ready;
+    this.recheck();
+    this.sync();
   }
 
   private stateOf(p: Player): PhoneState {

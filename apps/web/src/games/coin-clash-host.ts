@@ -183,14 +183,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   // --- day and night ---
   const sky = new THREE.Color();
   const tmp = new THREE.Color();
-  let dialSun = 0; // the sun's angle on its arc, for the clock
   let nightF = 0;
   let tt = 0; // round time, 0..1
   /** t = 0 early afternoon, 0.5 sunset, 1 deep night with the full moon high. Sun and moon are opposite each other. */
   const lighting = (t: number) => {
     const P = PALETTE[theme()];
     const th = Math.PI * (0.35 + 1.3 * t);
-    dialSun = th;
     const sS = Math.sin(th);
     const day = smooth(sS, -0.12, 0.4);
     dayF = day;
@@ -293,8 +291,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   hud.className = "hud";
   const clock = document.createElement("div");
   clock.className = "clock";
-  clock.innerHTML = '<div class="sky"><i class="sun"></i><i class="moon"></i></div><b>2:00</b>';
-  const [sunEl, moonEl] = [clock.querySelector<HTMLElement>(".sun")!, clock.querySelector<HTMLElement>(".moon")!];
+  clock.innerHTML = "<b>2:00</b>";
   const clockText = clock.querySelector("b")!;
   const drawHud = () => {
     const row = (color: string, label: string, n: number, cls = "") => {
@@ -349,7 +346,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       place(x, z, 0, 1);
       left--;
     }
-    root.append(hud, clock);
+    root.append(hud);
+    document.querySelector(".topbar .slot")?.prepend(clock); // in the header, so the whole arena stays visible
     drawHud();
     t0 = performance.now(); // the clock starts when the round does
     if (import.meta.env.DEV) {
@@ -809,16 +807,6 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         (r.m.material as THREE.Material).dispose();
         rings.splice(i, 1);
       }
-    }
-    // the clock's sky: sun and moon ride the arc, opposite each other
-    if (finish) {
-      const disc = (el: HTMLElement, a: number) => {
-        el.style.left = `${50 + Math.cos(a) * 40}%`;
-        el.style.bottom = `${Math.sin(a) * 60 - 10}px`;
-      };
-      disc(sunEl, dialSun);
-      disc(moonEl, dialSun + Math.PI);
-      clock.style.setProperty("--sky", `#${sky.getHexString()}`);
     }
     shake = Math.max(0, shake - dt * 2.5);
     camera.position.set(base.x + (Math.random() - 0.5) * shake * 0.5, base.y + (Math.random() - 0.5) * shake * 0.5, base.z);

@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
 import type { Cleanup, Game, Options, Result } from "./games";
-import { newSession, peerSpec, Room } from "./net";
+import { newSession, peerSpec, Room, type Player } from "./net";
 
 /**
  * The big-screen shell, the same for every game: join panel with a big QR code, the ready-up
@@ -99,6 +99,7 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
       ...players.map((p) => {
         const li = el("li", "", p.connected ? (p.ready ? "ready" : "") : "away");
         li.style.setProperty("--c", p.color);
+        if (p.bot) (li.title = "Test player: click to toggle ready"), (li.style.cursor = "pointer"), li.addEventListener("click", () => room.toggleBot(p));
         li.append(
           el("span", p.name, "name"),
           el("small", !p.connected ? "reconnecting…" : p.ready ? "✓ Ready" : "Not ready", "state"),
@@ -164,9 +165,40 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
     (e: Error) => (status.textContent = `Can't reach the peer server (${peerSpec() || "PeerJS cloud"}): ${e.message ?? e}`),
   );
 
+  // Ctrl+P: add a phoneless test player; pressed again, it readies up (lobby only, so a round never gains a late joiner).
+  const spawn = (e: KeyboardEvent) => {
+    if (!e.ctrlKey || e.key.toLowerCase() !== "p") return;
+    e.preventDefault(); // not the print dialog
+    if (room.phase !== "lobby") return;
+    if (!driven) driven = room.addBot();
+    else if (!driven.ready) room.toggleBot(driven); // 2nd press: ready up (the countdown starts once everyone is)
+  };
+  // The newest test player is driven from this keyboard: WASD / arrows, Space = jump, left click = push.
+  let driven: Player | undefined;
+  const held = new Set<string>();
+  const send = (extra: Record<string, boolean> = {}) => {
+    if (!driven) return;
+    const k = (...ks: string[]) => +ks.some((c) => held.has(c));
+    room.onInput(driven, { move: { x: k("d", "arrowright") - k("a", "arrowleft"), y: k("s", "arrowdown") - k("w", "arrowup") }, ...extra });
+  };
+  const onKey = (down: boolean) => (e: KeyboardEvent) => {
+    const key = e.key.toLowerCase();
+    if (!driven || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (key === " ") return down && !e.repeat ? (e.preventDefault(), send({ jump: true })) : void 0;
+    if (!"wasd".includes(key) && !key.startsWith("arrow")) return;
+    e.preventDefault();
+    down ? held.add(key) : held.delete(key);
+    send();
+  };
+  const keyDown = onKey(true), keyUp = onKey(false);
+  const click = (e: MouseEvent) => driven && e.button === 0 && !(e.target as Element).closest("button, a, aside") && send({ push: true }); // left click on the stage, not on the UI
+  addEventListener("keydown", spawn);
+  addEventListener("keydown", keyDown);
+  addEventListener("keyup", keyUp);
+  addEventListener("mousedown", click);
   const bye = () => room.close(); // closing the tab: tell phones at once, not after a timeout
   addEventListener("pagehide", bye);
   // Leaving this screen (main page, New session) ends the session. A reload does not: it only
   // fires pagehide, so the code and seats are kept and the phones reconnect.
-  return () => (view(), stop.remove(), room.end(), newSession(game.id), removeEventListener("pagehide", bye));
+  return () => (view(), stop.remove(), room.end(), newSession(game.id), removeEventListener("pagehide", bye), removeEventListener("keydown", spawn), removeEventListener("keydown", keyDown), removeEventListener("keyup", keyUp), removeEventListener("mousedown", click));
 }

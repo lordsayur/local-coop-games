@@ -71,7 +71,8 @@ a {
   --bar: 3.4rem;
   flex: none;
   z-index: 5;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr; /* brand | title, timer, stop | nav: the middle stays centred */
   align-items: center;
   gap: 0.8rem;
   height: var(--bar);
@@ -114,15 +115,21 @@ body:has(.play) .topbar {
 .crumb::before {
   content: "▸ ";
 }
+.mid {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
 .slot {
   display: flex;
-  margin-left: 0.3rem;
+  align-items: center;
 }
+
 .topbar nav {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  margin-left: auto;
+  justify-self: end;
 }
 .pill,
 .joinpage a {
@@ -903,7 +910,6 @@ header .ready {
 .clock {
   display: flex;
   align-items: center;
-  margin-right: 0.5rem;
   padding: 0.2rem 0.9rem;
   border-radius: 999px;
   background: var(--sheen), var(--surface2);

@@ -41,31 +41,39 @@ exists.
   the OS firewall must allow the app. Phones load plain `http` there, so no in-page camera scan or PWA
   install (the phone's own camera app opens the QR link). `npm run serve -w @local-coop-games/desktop`
   runs the same server without a window (after `npm run build`). Release: push a `v*` tag and
-  `.github/workflows/desktop.yml` attaches AppImage / portable exe / dmg (unsigned) to a GitHub release.
+  `.github/workflows/desktop.yml` attaches AppImage / portable exe / dmg to a GitHub release (unsigned; the dmg is ad hoc signed so macOS says "unidentified developer" not "damaged": right-click → Open).
   Check: run `join.mjs` and `session.mjs` with `APP="http://localhost:8787/?peer=localhost:8787"`.
 - Look: one shared header (`.topbar` in `index.html`, driven by `main.ts`) on every page except the phone controller:
   brand, "All games", "Join with phone", theme switch; a game puts its title in `.crumb` and Stop in `.slot`.
   Themes: `theme.ts` + CSS variables (`:root[data-theme="light"]`), dark default, saved as `lcg-theme`. Style: chunky
-  "toy block" buttons (hard under-shadow) on a faceted low-poly backdrop. 3D games should be flat-shaded low-poly
-  and recolour on the `themechange` event. Models are built in code (see `coin-clash-art.ts`): low-poly boxes and
-  cylinders with detail, static scenery merged per material, repeats instanced. Light it like a real scene: ACES tone
+  "toy block" buttons (hard under-shadow) on a faceted low-poly backdrop. 3D games: smooth-shaded low poly with gradient
+  colour; Coin Clash's models come from Blender (see below), repeats are instanced, and the look recolours on the `themechange` event. Light it like a real scene: ACES tone
   mapping, image-based light (RoomEnvironment), soft shadows, a little bloom. Vertex colours are sRGB: convert them.
 - Theme for every game (a game may override it): Brunei kampong, in the spirit of Upin & Ipin. Wooden stilt-style houses
   with tiled roofs, a garage, a balai (open hut), palms, warm lamps and fireflies at night.
-- Coin Clash (`games/coin-clash*.ts`): a kampong in 38x24. `coin-clash-map.ts` is the level as data plus pure maths
-  (platforms, bridges, props, `floorAt`, `hides`, coin spots); `coin-clash-art.ts` builds every model from that data
-  (so collision always matches the look); `coin-clash-host.ts` renders and runs it. Movable props (takraw balls, barrels,
-  boxes, chickens that flee) are circles with mass: players shove them by walking, Push throws them. Platform tiers rise 1.5
-  (a jump rises 1.84): the house is porch 1 -> roof 2.5 -> loft 4, plus a garage (the car is its step), a balai, crate towers.
-  Coin value: ground 1, big platforms 5, narrow ones 10 (`v` per block); each bridge holds one 10 in the middle.
-  Two swinging rope bridges roll side to side with no rails and slide you off. Controls: stick + Jump + Push. Push is a hand
-  shoved forward: it lands only within 1.8 m and in front (you face where you last steered), and throws the victim ~3.7 m,
-  enough to leave a platform; 0.8 s cooldown on the wall clock (frame time is clamped, the clock is not). Players are solid
-  but walking into someone does not shove. A round is 120 s (day for 60, night for 60: one light plays sun then moon, and
-  the clock dial shows both); it ends at 0:00 or when the last coin goes. Score is points, not coins. A see-through outline
-  of a player shows over any platform hiding them. Effects: instanced particles (jump dust, landing dust/ring/camera thump
-  after a fall, push sparks, pickup sparks and a floating "+5"). Coins stand upright and only spin on their own axis.
-  Camera tilts 0.7 rad. Dev-only `window.__lcg` hooks (teleport, input, hit, face, warp, ghost...) drive `e2e/flow.mjs`.
+- Coin Clash (`games/coin-clash*.ts`): a Brunei kampong compound in 38x24. `coin-clash-map.ts` is the level as data plus pure maths
+  (platform blocks, roof volumes, props, `floorAt`, `hides`, coin spots); `coin-clash-art.ts` loads the Blender models (`public/models/*.glb`)
+  and builds the smooth terrain, shader water with foam, fence and plant scatter; `coin-clash-host.ts` renders and runs it (the models load
+  async, the round does not wait). Scale: 1 m, a person 1.8 m. The Rumah Melayu (8x7, floor 0.8 up on stilts, serambi in front) is a solid
+  mass plus a walkable serambi; roofs are steep and NOT walkable (`ROOFS` only feeds `hides`, so a player under a roof still gets the
+  outline). Tiers rise 0.8 (a jump rises 1.84): serambi, pondok (stall) deck, pickup bed 0.95 -> cab 1.7, boat, then stacks of real 0.8 m
+  crates (each `crate` block is tiled with crate models) up to the water-tower deck and the crate top at 3.2. Coin value: ground 1, easy
+  platforms 5, the few hard spots (cab, tower, top crate) 10. No rope bridges any more. Movable props (takraw balls, barrels, boxes,
+  chickens that flee) are circles with mass: players shove them by walking, Push throws them. Controls: stick + Jump + Push. Push is a hand
+  shoved forward: it lands only within 1.8 m and in front (you face where you last steered), and throws the victim ~3.7 m, enough to leave
+  a platform; 0.8 s cooldown on the wall clock. Players are solid but walking into someone does not shove. A round is 120 s (day for 60,
+  night for 60: one light plays sun then moon, and the clock dial shows both); it ends at 0:00 or when the last coin goes. Score is points,
+  not coins. Effects: instanced particles (jump dust, landing dust/ring/camera thump, push sparks, pickup sparks, floating "+5"). Coins
+  stand upright and spin on their own axis. Camera tilts 0.7 rad. Dev-only `window.__lcg` hooks (teleport, input, hit, face, warp, ghost...)
+  drive `e2e/flow.mjs`.
+- Models (`tools/blender/`): Python that runs inside Blender (MCP `execute_blender_code`, or `blender -b -P`):
+  `exec(open("tools/blender/build_all.py").read())` rebuilds and exports every `.glb`. `lib.py` is the builder (1 unit = 1 m, front = -Y,
+  one mesh per model, a shared vertical gradient palette atlas `palette.png` where each colour is a dark->light band picked by UV, bevel 0.03
+  only on pieces thicker than 9 cm, smooth shading + weighted normals, a separate "glow" material that the host lights at night);
+  `houses.py` (rumah, bangsal, pondok, Kampong Ayer houses, titi walkway), `props.py` (perahu, pickup, crate, tower, baskets, jars, fence,
+  lamp post), `nature.py` (palm, banana, fern, hibiscus bush). Rule: render front, 3/4 and top views and look before exporting. Models and
+  the level data must agree: if a footprint or height changes, change `coin-clash-map.ts` and `e2e/map.mjs` too. The game draws foliage
+  double sided (`atlasDS`); the atlas has no mipmaps (8 px bands would bleed). three 0.187 has no PCFSoftShadowMap (it falls back to PCF).
 - Routes are hash-based (`#/`, `#/host/<game>`, `#/play/<code>`, `#/join[/scan]`) so any
   static host works. `join.ts` is the phone's front door (name, in-page camera scan with
   `jsqr`, room-code entry). A scanned QR code is untrusted: `parseJoin` takes only the room

@@ -28,6 +28,6 @@
     "extraResources": [{ "from": "../web/dist", "to": "web" }],
     "linux": { "target": "AppImage", "executableName": "local-coop-games", "category": "Game" },
     "win": { "target": "portable" },
-    "mac": { "target": "dmg", "category": "public.app-category.games" }
+    "mac": { "target": "dmg", "category": "public.app-category.games", "identity": "-" }
   }
 }

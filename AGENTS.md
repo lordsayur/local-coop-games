@@ -92,6 +92,24 @@ exists.
   `e2e/controls.mjs` (stick/button placement and input), `e2e/scan.mjs` (typing, saved name, fake-camera scan, scan again after a session, manifest,
   offline reload). Run from the repo root with `npm i --no-save playwright` done.
   Screenshots matter: layout bugs do not fail these, so look at `flow.mjs`'s output.
+- Storybook (one per game; the way the owner reviews, and how the agent tests): `apps/web/.storybook/` + `apps/web/stories/`.
+  `GAME=<id> storybook dev` loads only `stories/<id>/*.stories.ts`; `npm run storybook:coin-clash -w @local-coop-games/web`
+  (port 6006, loopback). `stories/harness.ts` `scene(game, { players, mode, phase })` is the wrapper every game's stories use:
+  the game's real big-screen view on a real `Room` (no network, seats are `addBot()` players) plus one phone per player running the
+  game's real controller; its `Pad` driver (`stick`, `rest`, `tap`) sends scripted pointer events through the same path as a phone
+  (controller -> link -> `room.onInput`). Click a phone to give it WASD (`data-keys` in `controls.ts`); drag sticks with the mouse.
+  Each game has a `Playthrough` story: ONE long `play` run (walk, jump, collect, push, clock out, summary) that is the end-to-end
+  test and shows in the Interactions panel. A new game gets: a `stories/<game>/` folder, a `storybook:<game>` script, its own port
+  and tunnel host. `e2e/stories.mjs` runs every story headless and screenshots it (`SB=http://127.0.0.1:6006 node apps/web/e2e/stories.mjs [id]`).
+  Public URL: `https://coin-clash-storybook.lordsayur.fyi` (host `<game>-storybook.lordsayur.fyi`). SECURITY: Storybook's server channel
+  (`/storybook-server-channel`) can write files in the project and has no auth, so the tunnel answers 403 for that path (a `path:` ingress rule in
+  `~/.cloudflared/config.yml` before the real rule). Keep that rule for every Storybook host, and never bind Storybook to 0.0.0.0.
+- Prototype kit (`apps/web/src/kit/`, reusable by every game; replaces Blender for new work): pastel low-poly pieces modelled in
+  Sculta (MCP `eval`/`export`, which can only write under `tools/sculta/`; source `tools/sculta/kit.pipe`, 1 unit = 1 m, Z up, base on z=0).
+  `kit.glb` -> `loadKit().make("crate"|"block"|"tower"|"bridge"|"tree"|"rock"|"coin")` (exports Y-up; checked by the `Check` story).
+  `stage.ts` is the shared lit scene (ACES, image-based light, one soft-shadow sun that is also the moon, bloom; `night(on)`), `particles.ts`
+  the shared effects (`new Particles(scene).burst(at, colour, { n, speed, up, life })`, call `update(dt)`). Stories: `stories/shared/` (in every
+  game's Storybook, "Kit/Prototype objects": Day, Night, Check). Add a piece: model it in `kit.pipe`, export the scene to `kit.glb`, add its name to `KIT`.
 - Add shared code later as `packages/*` and register it in the root
   `package.json` `workspaces` array. Nothing exists there yet.
 
@@ -120,7 +138,7 @@ needs redoing: `cloudflared tunnel create local-coop-games`, then
 ID, not the name, or a stale default `config.yml` hijacks the route), and a
 `config.yml` with ingress `local-coop-games.lordsayur.fyi` -> `http://localhost:5173`.
 
-Public URL: `https://local-coop-games.lordsayur.fyi`. Do not use routeup: its
+Public URL: `https://local-coop-games.lordsayur.fyi`. Each game's Storybook has its own host (see Storybook above). A new tunnel host needs `cloudflared tunnel route dns -f <id> <host>` run on the HOST (the container has no `cert.pem`), then restart the tunnel in the container (`pkill -x cloudflared`, not `pkill -f`: that matches the shell running it). Do not use routeup: its
 relay is blocked on this network.
 
 Gotcha: Cloudflare caches `*.css` and other static extensions for 4 hours whatever Vite

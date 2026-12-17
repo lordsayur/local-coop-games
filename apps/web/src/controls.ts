@@ -91,6 +91,8 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
         };
         const key = (down: boolean) => (e: KeyboardEvent) => {
           if ((e.target as HTMLElement).tagName === "INPUT") return; // typing a name is not driving
+          // Storybook shows many pads on one page: only the active one hears the keyboard (a phone has no [data-keys])
+          if (down && base.closest("[data-keys]") && !base.closest(".active")) return;
           down ? keys.add(e.key.toLowerCase()) : keys.delete(e.key.toLowerCase());
           fromKeys();
         };

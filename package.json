@@ -11,5 +11,8 @@
     "dev": "npm run dev -w @local-coop-games/web",
     "build": "npm run build -w @local-coop-games/web",
     "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "sculta-3d": "^0.4.7"
   }
 }

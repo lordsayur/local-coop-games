@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "sculta": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec docker exec -i -u node -w /workspaces/local-coop-games $(docker ps -qf label=devcontainer.local_folder=$PWD) npx sculta mcp --root /workspaces/local-coop-games/tools/sculta"
+      ]
+    }
+  }
+}

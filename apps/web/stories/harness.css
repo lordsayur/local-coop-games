@@ -1,0 +1,19 @@
+/* Storybook wrapper for a game: the big screen on top, one phone per simulated player below. */
+html, body { overflow: auto; height: auto; }
+.sb-scene { display: grid; gap: 1rem; padding: 1rem; background: var(--bg, #141824); min-height: 100vh; box-sizing: border-box; }
+.sb-scene .sb-host { position: relative; width: min(100%, 1280px, calc((100vh - 250px) * 16 / 9)); margin: 0 auto; aspect-ratio: 16 / 9; height: auto; border-radius: 16px; overflow: hidden; box-shadow: 0 6px 0 var(--edge, #0008); }
+.sb-scene .sb-bar { position: absolute; z-index: 5; top: 8px; left: 50%; transform: translateX(-50%); }
+.sb-scene .sb-bar .slot { display: flex; gap: 0.5rem; }
+.sb-pads { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: center; }
+/* a landscape phone, small: the real controller inside, only the stick and buttons shrunk to fit */
+.sb-phone { width: 290px; height: 170px; border-radius: 22px; overflow: hidden; background: var(--surface, #1f2538); outline: 3px solid transparent; cursor: pointer; }
+.sb-phone.active { outline-color: var(--focus, #ffd23f); }
+.sb-phone header { padding: 0.3rem 0.8rem; border-radius: 0 0 16px 16px; font-size: 0.85rem; display: flex; justify-content: space-between; }
+.sb-phone header small { opacity: 0.7; }
+.sb-phone .deck { padding: 0.3rem 0.6rem; }
+.sb-phone .stick { width: 96px; height: 96px; }
+.sb-phone .knob { width: 40px; height: 40px; }
+.sb-phone .pad-btn { width: 52px; height: 52px; font-size: 0.8rem; }
+.sb-phone .buttons { gap: 0.4rem; }
+.sb-results { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; background: #000a; color: #fff; text-align: center; }
+.sb-results ol { text-align: left; }

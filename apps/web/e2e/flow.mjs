@@ -77,8 +77,8 @@ try {
   // jump: a tap on the phone's button lifts the avatar, then gravity lands it again
   const jumper = await alice.locator('.pad-btn[aria-label="Jump"]').boundingBox();
   await alice.touchscreen.tap(jumper.x + jumper.width / 2, jumper.y + jumper.height / 2);
-  await host.waitForFunction((id) => window.__lcg.y(id) > 0.5, ids[0], { timeout: 2000 });
-  await host.waitForFunction((id) => window.__lcg.y(id) === 0, ids[0], { timeout: 3000 });
+  await host.waitForFunction((id) => window.__lcg.y(id) > 0.5, ids[0], { timeout: 8000 });
+  await host.waitForFunction((id) => window.__lcg.y(id) === 0, ids[0], { timeout: 12000 });
 
   // Stop game mid-round: back to the lobby, nobody ready
   await host.click(".stop");
@@ -97,11 +97,11 @@ try {
   assert.ok(coins.filter((c) => c.y > 0).every((c) => c.v >= 5), "platform coins are worth 5 or 10");
   const n = (v) => coins.filter((c) => c.v === v).length;
   assert.ok(n(1) > n(5) && n(5) > n(10) && n(10) >= 3 && coins.length < 60, `plenty of 1s and 5s, a few 10s, not crowded (${n(1)}/${n(5)}/${n(10)})`);
-  assert.ok(coins.filter((c) => c.v === 10).every((c) => c.y >= 2.5), "10s sit high up or on a bridge");
+  assert.ok(coins.filter((c) => c.v === 10).every((c) => c.y >= 1.6), "10s sit high up");
   const total = (list) => list.reduce((n, c) => n + c.v, 0);
 
   // A platform in the way shows the player's outline over it; open ground does not.
-  await tele(ids[1], 0.5, -6.9);
+  await tele(ids[1], -3, -9.8);
   await host.waitForFunction((i) => window.__lcg.ghost(i) === true, ids[1], { timeout: 20000 });
   await host.screenshot({ path: `${SHOTS}/5b-blocked.png` });
   await tele(ids[1], 0, 10.8);

@@ -7,8 +7,8 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import type { InputState } from "../controls";
 import type { Player, Room } from "../net";
 import { theme } from "../theme";
-import { coin, decks, glow, hash, kampong, kid, type Kid, prop, river, scenery } from "./coin-clash-art";
-import { BLOCKS, BRIDGE_COIN, BRIDGES, HALF_D, HALF_W, PROP_SPEC, PROPS, type PropKind, RADIUS, SLIDE, bridgeAt, coinSpots, floorAt, gapTo, hides, swing } from "./coin-clash-map";
+import { coin, glow, hash, kampong, kid, type Kid, prop, type World } from "./coin-clash-art";
+import { BLOCKS, HALF_D, HALF_W, PROP_SPEC, PROPS, type PropKind, RADIUS, coinSpots, floorAt, gapTo, hides } from "./coin-clash-map";
 import type { Cleanup, Finish, Options } from "./index";
 
 const SPEED = 6;
@@ -117,16 +117,24 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   composer.addPass(new OutputPass());
 
   // the set
-  const set = kampong();
-  scene.add(set.group, scenery(), river());
-  const deckList = decks();
-  scene.add(...deckList);
-  const lamps = set.lamps.map((p) => {
-    const light = new THREE.PointLight(0xffb866, 0, 16, 2);
-    light.position.copy(p);
-    scene.add(light);
-    return { light, v: 1, target: 1, next: 0 };
-  });
+  // (the Blender models load a moment after the field is up; the round does not wait for them)
+  const lamps: { light: THREE.PointLight; v: number; target: number; next: number }[] = [];
+  let world: World | undefined;
+  let gone = false;
+  kampong()
+    .then((w) => {
+      if (gone) return;
+      world = w;
+      scene.add(w.group);
+      for (const p of w.lamps) {
+        const light = new THREE.PointLight(0xffb866, 0, 16, 2);
+        light.position.copy(p);
+        scene.add(light);
+        lamps.push({ light, v: 1, target: 1, next: 0 });
+      }
+      w.setDay(dayF);
+    })
+    .catch((e) => console.error("kampong failed to load", e));
   // fireflies: little random lights that come out at night
   const FLIES = 40;
   const flyMat = new THREE.MeshBasicMaterial({ color: 0xd8ff7a, transparent: true, opacity: 0, depthWrite: false });
@@ -192,6 +200,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const sS = Math.sin(th);
     const day = smooth(sS, -0.12, 0.4);
     dayF = day;
+    world?.setDay(day);
     nightF = 1 - day;
     const dusk = Math.max(0, 1 - Math.abs(sS) / 0.35);
     sky.setHex(NIGHT_SKY).lerp(tmp.setHex(P.sky), day).lerp(tmp.setHex(DUSK), dusk * 0.55);
@@ -321,7 +330,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   let t0 = performance.now();
   if (finish) {
     const clear = (x: number, z: number, m: number) =>
-      BLOCKS.every((o) => gapTo(o, x, z) > m) && BRIDGES.every((b) => Math.abs(x - b.x) > b.len / 2 + m || Math.abs(z - b.z) > b.w / 2 + m) && props.every((p) => Math.hypot(p.x - x, p.z - z) > p.r + m);
+      BLOCKS.every((o) => gapTo(o, x, z) > m) && props.every((p) => Math.hypot(p.x - x, p.z - z) > p.r + m);
     const coinMats = Object.fromEntries(Object.entries(COINS).map(([v, c]) => [v, new THREE.MeshStandardMaterial({ color: c.color, emissive: c.glow, metalness: 0.75, roughness: 0.28, flatShading: true })]));
     const place = (x: number, z: number, y: number, v: number) => {
       const s = COINS[v].size;
@@ -336,7 +345,6 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       coins.push({ holder, x, z, y, v });
     };
     for (const o of BLOCKS) for (const [x, z] of coinSpots(o)) place(x, z, o.h, o.v);
-    for (const b of BRIDGES) place(b.x, b.z, b.h, BRIDGE_COIN);
     // the rest, worth 1, on the ground: away from platforms, props, each other and the players
     for (let tries = 0, left = GROUND_COINS; left > 0 && tries < 5000; tries++) {
       const x = (Math.random() * 2 - 1) * (HALF_W - 1);
@@ -681,8 +689,6 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         const k = Math.exp(-DECAY * h);
         a.kx *= k;
         a.kz *= k;
-        const br = bridgeAt(p.x, p.z, p.y);
-        if (br) p.z += SLIDE * Math.sin(swing(br, clockT)) * h; // the deck rolls and slides you toward its low side
         walls(p);
       }
       propStep(h, now);
@@ -758,7 +764,6 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     }
     // coins only spin on their own axis
     for (const c of coins) c.holder.rotation.y += dt * 2.5;
-    deckList.forEach((d, i) => (d.rotation.x = swing(BRIDGES[i], clockT)));
     // random light: lamps flicker and sometimes drop out, fireflies blink; both only at night
     for (const l of lamps) {
       if (now > l.next) {
@@ -814,12 +819,14 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       lastSave = now;
       savePos();
     }
+    world?.tick(clockT);
     composer.render();
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
 
   return () => {
+    gone = true;
     cancelAnimationFrame(raf);
     if (!finish) savePos(); // a mode switch rebuilds the lobby: everyone stays where they stood
     removeEventListener("themechange", paint);

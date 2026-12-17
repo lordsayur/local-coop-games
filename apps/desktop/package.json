@@ -1,6 +1,6 @@
 {
   "name": "@local-coop-games/desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Local Co-op Games desktop app: the game, a PeerJS server and a web server in one window, so it works on a WiFi with no internet.",
@@ -28,6 +28,6 @@
     "extraResources": [{ "from": "../web/dist", "to": "web" }],
     "linux": { "target": "AppImage", "executableName": "local-coop-games", "category": "Game" },
     "win": { "target": "portable" },
-    "mac": { "target": "dmg", "category": "public.app-category.games", "identity": "-" }
+    "mac": { "target": "dmg", "category": "public.app-category.games", "identity": "-", "hardenedRuntime": false }
   }
 }

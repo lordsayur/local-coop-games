@@ -16,8 +16,24 @@ export interface Stage {
   dispose(): void;
 }
 
-const DAY = { sky: 0xa9d8f0, fog: 0xa9d8f0, sun: 0xfff0d6, sunI: 1.5, hemiI: 0.25, ground: 0xf1e7d2, bloom: 0.08 };
-const NIGHT = { sky: 0x1a2040, fog: 0x1a2040, sun: 0x9fb4ff, sunI: 0.9, hemiI: 0.35, ground: 0x4a5a78, bloom: 0.45 };
+// sky = [top, horizon]: the fog is the horizon colour, so the ground melts into the sky instead of ending in a line
+const DAY = { sky: [0x6fb8ee, 0xffe9cf], sun: 0xffe2b8, sunI: 1.3, hemiI: 0.3, ground: 0xdcc9a2, bloom: 0.06, env: 0.3 };
+const NIGHT = { sky: [0x0c1230, 0x3a4a80], sun: 0x9fb4ff, sunI: 0.9, hemiI: 0.35, ground: 0x4a5a78, bloom: 0.45, env: 0.25 };
+
+/** A tall 2-pixel gradient used as the sky. */
+const gradient = (top: number, bottom: number) => {
+  const c = document.createElement("canvas");
+  c.width = 2;
+  c.height = 256;
+  const g = c.getContext("2d")!.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, `#${top.toString(16).padStart(6, "0")}`);
+  g.addColorStop(0.55, `#${bottom.toString(16).padStart(6, "0")}`);
+  c.getContext("2d")!.fillStyle = g;
+  c.getContext("2d")!.fillRect(0, 0, 2, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
 
 /**
  * A lit stage for kit pieces and for any game's prototype: ACES tone mapping, image-based light, one
@@ -28,6 +44,7 @@ export function stage(root: HTMLElement, o: { night?: boolean } = {}): Stage {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
   root.append(renderer.domElement);
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -55,14 +72,15 @@ export function stage(root: HTMLElement, o: { night?: boolean } = {}): Stage {
 
   const night = (on: boolean) => {
     const p = on ? NIGHT : DAY;
-    scene.background = new THREE.Color(p.sky);
-    scene.fog = new THREE.Fog(p.fog, 40, 110);
+    (scene.background as THREE.Texture | null)?.dispose();
+    scene.background = gradient(p.sky[0], p.sky[1]);
+    scene.fog = new THREE.Fog(p.sky[1], 35, 100);
     sun.color.set(p.sun);
     sun.intensity = p.sunI;
     hemi.intensity = p.hemiI;
     groundMat.color.set(p.ground);
     bloom.strength = p.bloom;
-    scene.environmentIntensity = on ? 0.25 : 0.35;
+    scene.environmentIntensity = p.env;
   };
   night(!!o.night);
 

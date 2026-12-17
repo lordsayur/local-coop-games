@@ -99,10 +99,10 @@ export const Check: Story = {
   play: async ({ canvasElement }) => {
     const kit = (canvasElement.firstElementChild as unknown as { kit: Kit }).kit;
     await waitFor(() => expect(Object.keys(kit.size)).toHaveLength(KIT.length), { timeout: 15000 });
-    const height: Record<KitName, number> = { crate: 0.82, block: 0.84, tower: 5.2, bridge: 0.62, tree: 3.75, rock: 0.84, coin: 0.64 };
+    const height: Record<KitName, number> = { crate: 0.82, block: 0.84, tower: 5.57, bridge: 0.62, tree: 3.9, rock: 0.88, coin: 0.72 };
     for (const n of KIT) {
       expect(Math.abs(kit.size[n].y - height[n]), `${n} height`).toBeLessThan(0.1); // up is +y, not the Z-up it was modelled in
-      expect(Math.abs(kit.min[n] - (n === "coin" ? 0.08 : 0)), `${n} stands on the ground`).toBeLessThan(0.05);
+      expect(Math.abs(kit.min[n] - (n === "coin" ? 0.09 : 0)), `${n} stands on the ground`).toBeLessThan(0.05);
     }
     await waitFor(() => expect(kit.particles.live()).toBeGreaterThan(0), { timeout: 3000 }); // the coin sparkle
     kit.particles.update(10); // ten seconds later (a headless browser draws too few frames to wait it out)

@@ -60,6 +60,7 @@ interface Avatar {
   punch: number; // a throw's arm swing
   splash: number;
   who: Player;
+  halo: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; // under a carrier: the one to tackle
   pin: Tag; // the name over your head
   pinT: number; // seconds it still shows
 }
@@ -286,6 +287,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   const avatars = new Map<string, Avatar>();
   // where a roof or a palm hides you, your outline shows through in your team colour
   const ghostGeo = new THREE.CapsuleGeometry(0.4, 0.75, 4, 12);
+  const haloGeo = new THREE.RingGeometry(0.85, 1.1, 32);
   const ghostMats = TEAM_COLORS.map((c) => new THREE.MeshBasicMaterial({ color: tone(c), depthFunc: THREE.GreaterDepth, depthWrite: false }));
   const add = (p: Player) => {
     if (avatars.has(p.id) || (finish && !p.inRound)) return; // late joiners wait for the next round
@@ -311,8 +313,10 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const r = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 28), new THREE.MeshBasicMaterial({ color: tone(p.color), side: THREE.DoubleSide }));
     r.position.z = 0.01;
     shadow.add(r);
-    scene.add(g, shadow);
-    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, team, catches: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, pin, pinT: 4 });
+    const halo = new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({ color: tone(TEAM_COLORS[team]), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    halo.rotation.x = -Math.PI / 2;
+    scene.add(g, shadow, halo);
+    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, team, catches: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, halo, pin, pinT: 4 });
   };
   for (const p of room.players.values()) add(p);
   room.onJoin = add;
@@ -565,8 +569,35 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const hx = p.x + fx_ * REACH;
     const hz = p.z + fz_ * REACH;
     ring(hx, 0, hz, 0xfff3df, 1.2);
-    const rock = rockAt(field, hx, hz, 0.2) ?? rockAt(field, p.x, p.z);
-    if (rock) return tripOnRock(a, rock);
+    a.squash = 0.8;
+    // hands on a rival: a carrier is tackled (the chicken flies loose), anyone else is shoved aside. Never a teammate.
+    let foe: Avatar | undefined;
+    let fd = HAND;
+    for (const b of avatars.values()) {
+      const q = b.mesh.position;
+      const d = Math.hypot(q.x - hx, q.z - hz);
+      if (b !== a && b.team !== a.team && !b.air && b.state !== "down" && d < fd) (fd = d), (foe = b);
+    }
+    if (foe) {
+      const q = foe.mesh.position;
+      const d = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+      a.state = "prone";
+      if (foe.hold) {
+        const h = foe.hold;
+        fall(foe, 0.8, "TACKLE!", "#ffffff");
+        h.stun = 0.5; // a scramble, not a free steal
+        a.st = 0.6;
+      } else {
+        foe.kx += ((q.x - p.x) / d) * 5.4; // about 0.9 m: clears a gate
+        foe.kz += ((q.z - p.z) / d) * 5.4;
+        foe.squash = 0.5;
+        pop(q.x, 2.2, q.z, "SHOVE!", "#ffffff");
+        a.st = 0.35;
+      }
+      ring(q.x, 0, q.z, 0xffffff, 1.6);
+      burst(q.x, 1, q.z, 0xfff3df, { n: 14, speed: 3, up: 2, life: 0.6 });
+      return;
+    }
     let best: Chick | undefined;
     let bd = HAND;
     for (const h of hens) {
@@ -585,12 +616,13 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       pop(best.x, 1.6, best.z, pick(GOT), "#ffffff");
       drawHud();
     } else {
+      const rock = rockAt(field, hx, hz, 0.2) ?? rockAt(field, p.x, p.z); // a chicken under the hands is caught even beside a boulder
+      if (rock) return tripOnRock(a, rock);
       a.state = "prone";
       a.st = PRONE_MISS;
       burst(hx, 0.2, hz, 0xfff3df, { n: 16, speed: 3, up: 1, life: 0.6 });
       pop(hx, 1.2, hz, pick(MISS), "#ffffff");
     }
-    a.squash = 0.8;
     // a dive that ends at a trunk shakes it
     for (const t of trees) if (Math.hypot(t.disc.x - hx, t.disc.z - hz) < 1) bump(t, performance.now());
   };
@@ -941,6 +973,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       a.pin.sprite.visible = show;
       if (show) a.pin.set(a.who.name, a.who.color), a.pin.sprite.position.set(p.x, p.y + 3.3, p.z), (a.pin.sprite.material.opacity = finish ? Math.min(1, a.pinT * 2) : 0.85);
       a.shadow.position.set(p.x, 0.04, p.z);
+      a.halo.visible = !!a.hold;
+      if (a.hold) a.halo.position.set(p.x, 0.06, p.z), a.halo.scale.setScalar(1 + 0.12 * Math.sin(t * 9)), (a.halo.material.opacity = 0.55 + 0.3 * Math.sin(t * 9));
       a.shadow.scale.setScalar(Math.max(0.4, 1 - p.y * 0.25));
       if (a.state === "walk" && (a.ix || a.iz)) {
         const want = Math.atan2(a.ix, a.iz);

@@ -132,6 +132,44 @@ export const Playthrough: Story = {
       expect(lcg().holding(A)).toBe(false);
     });
 
+    await step("pounce on a rival carrying a chicken: TACKLE, they drop it", async () => {
+      const o = open();
+      lcg().teleport(B, o.x + 3.9, o.z); // B is on the other team
+      lcg().give(B, 3);
+      lcg().teleport(A, o.x, o.z);
+      faceEast(A);
+      await a.tap("Pounce");
+      await until(() => expect(lcg().state(B)).toBe("down"), { timeout: SLOW });
+      expect(lcg().holding(B)).toBe(false);
+      await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW });
+    });
+
+    await step("pounce on a rival with empty hands: shoved aside, still standing", async () => {
+      const o = open();
+      lcg().teleport(B, o.x + 3.9, o.z);
+      lcg().teleport(A, o.x, o.z);
+      faceEast(A);
+      await a.tap("Pounce");
+      await until(() => expect(lcg().pos(B)[0]).toBeGreaterThan(o.x + 4.4), { timeout: SLOW });
+      expect(lcg().state(B)).not.toBe("down");
+      await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW });
+    });
+
+    await step("a teammate is never tackled", async () => {
+      const o = open();
+      const C = pads[2].player.id; // seat 2: A's team
+      lcg().teleport(C, o.x + 3.9, o.z);
+      lcg().give(C, 3);
+      lcg().teleport(A, o.x, o.z);
+      faceEast(A);
+      await a.tap("Pounce");
+      await until(() => expect(lcg().state(A)).toBe("prone"), { timeout: SLOW });
+      expect(lcg().holding(C)).toBe(true);
+      expect(lcg().state(C)).toBe("walk");
+      lcg().teleport(C, -20, 14);
+      await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW });
+    });
+
     await step("throw a chicken over the fence into the coop", async () => {
       lcg().give(A, 1);
       lcg().teleport(A, pen.x + 4.4, pen.z);

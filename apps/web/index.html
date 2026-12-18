@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#141824" />
+    <meta name="theme-color" content="#26233b" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -13,7 +13,7 @@
     <title>Local Co-op Games</title>
     <script>
       // before first paint, so a light-theme player never sees a dark flash
-      try { var t = localStorage.getItem("lcg-theme"); document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; if (t === "light") document.querySelector('meta[name="theme-color"]').content = "#cfeaf5"; } catch (e) { document.documentElement.dataset.theme = "dark"; }
+      try { var t = localStorage.getItem("lcg-theme"); document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; if (t === "light") document.querySelector('meta[name="theme-color"]').content = "#fbefdc"; } catch (e) { document.documentElement.dataset.theme = "dark"; }
     </script>
     <link rel="stylesheet" href="/src/style.css" />
   </head>

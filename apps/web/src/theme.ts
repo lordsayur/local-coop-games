@@ -1,6 +1,6 @@
 export type Theme = "dark" | "light";
 
-const SKY: Record<Theme, string> = { dark: "#181c33", light: "#cfeaf5" };
+const SKY: Record<Theme, string> = { dark: "#26233b", light: "#fbefdc" };
 
 /** Current theme. index.html sets `data-theme` before first paint (saved choice, else dark). */
 export const theme = (): Theme => (document.documentElement.dataset.theme === "light" ? "light" : "dark");

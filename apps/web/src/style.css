@@ -1,40 +1,46 @@
 /* Theme tokens. Dark is the default; index.html sets data-theme before first paint.
-   Look: chunky toy blocks (hard under-edge shadows) on a faceted, low-poly backdrop. */
+   Look: chunky toy blocks (hard under-edge shadows) on a faceted, low-poly backdrop.
+   Palette: the prototype kit's soft pastels (src/kit, tools/sculta/kit.pipe): cream, peach wood, coral roof, mint, gold, lilac stone. */
 :root {
-  --bg: #181c33;
-  --bg2: #2a2f5c;
-  --surface: #2b3166;
-  --surface2: #353c7a;
-  --edge: #10132a; /* the hard "extruded" underside of every block */
-  --fg: #f6f3ff;
-  --muted: #aeb4de;
-  --ink: #1b1b2f; /* text on bright fills */
-  --good: #5ee08f;
-  --good-edge: #25975a;
-  --warn: #ffb347;
-  --warn-edge: #c4740e;
-  --accent: #ffcf3f;
-  --accent-edge: #c79600;
+  --bg: #26233b; /* dusk plum, the kit's night */
+  --bg2: #393457;
+  --surface: #3b3760;
+  --surface2: #48436f;
+  --edge: #18162a; /* the hard "extruded" underside of every block */
+  --fg: #fdf6ec;
+  --muted: #c8c2df;
+  --ink: #2e2530; /* text on bright fills */
+  --good: #a8e6c7;
+  --good-edge: #5fae8c;
+  --warn: #f5c79e;
+  --warn-edge: #c48a5c;
+  --accent: #ffd661;
+  --accent-edge: #c79a2e;
+  --coral: #f2858a;
+  --coral-edge: #b9545b;
+  --lilac: #b9c6f0;
+  --lilac-edge: #7385bd;
   --accent-text: var(--accent); /* accent used as text: needs a darker shade on light surfaces */
-  --focus: #6fb6ff;
-  --overlay: #0b0d1ccc;
+  --focus: #ccb8f2;
+  --overlay: #18162acc;
   --facets: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='92'%3E%3Cpath d='M0 0l80 46L0 92z' fill='%23fff' fill-opacity='.045'/%3E%3Cpath d='M160 0L80 46l80 46z' fill='%23000' fill-opacity='.07'/%3E%3Cpath d='M0 0h80L0 46z' fill='%23fff' fill-opacity='.03'/%3E%3Cpath d='M80 92l80-46v46z' fill='%23fff' fill-opacity='.035'/%3E%3C/svg%3E");
   --sheen: linear-gradient(135deg, #ffffff26 0 46%, transparent 46%); /* one bright facet per block */
   --round: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #cfeaf5;
-  --bg2: #f4fbe4;
-  --surface: #ffffff;
-  --surface2: #f1f6ff;
-  --edge: #a9bccb;
-  --fg: #26304a;
-  --muted: #5d6b8a;
-  --good: #4fd283;
-  --good-edge: #279a5a;
-  --overlay: #e9f4fbd9;
-  --accent-text: #c25f00;
+  --bg: #fbefdc; /* sand cream, the kit's day ground */
+  --bg2: #e3f3e6;
+  --surface: #fffaf2;
+  --surface2: #fdeedb;
+  --edge: #dcc2a4;
+  --fg: #4a3a36;
+  --muted: #8a776e;
+  --good: #8fdcb4;
+  --good-edge: #5aa985;
+  --focus: #9b84d6;
+  --overlay: #fbefdcd9;
+  --accent-text: #b0612f;
   --facets: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='92'%3E%3Cpath d='M0 0l80 46L0 92z' fill='%23fff' fill-opacity='.35'/%3E%3Cpath d='M160 0L80 46l80 46z' fill='%2360a0c0' fill-opacity='.07'/%3E%3Cpath d='M0 0h80L0 46z' fill='%2360a0c0' fill-opacity='.04'/%3E%3C/svg%3E");
   --sheen: linear-gradient(135deg, #ffffffaa 0 46%, transparent 46%);
   color-scheme: light;
@@ -724,12 +730,12 @@ header .ready {
   box-shadow: 0 1px 0 var(--accent-edge);
 }
 .pad-btn:nth-child(2) {
-  background: var(--sheen), #ff7aa8;
-  box-shadow: 0 7px 0 #b8416f, 0 12px 18px #0004;
+  background: var(--sheen), var(--coral);
+  box-shadow: 0 7px 0 var(--coral-edge), 0 12px 18px #0004;
 }
 .pad-btn:nth-child(3) {
-  background: var(--sheen), #6fb6ff;
-  box-shadow: 0 7px 0 #2f72b8, 0 12px 18px #0004;
+  background: var(--sheen), var(--lilac);
+  box-shadow: 0 7px 0 var(--lilac-edge), 0 12px 18px #0004;
 }
 .pad-btn:nth-child(4) {
   background: var(--sheen), var(--good);
@@ -921,7 +927,7 @@ header .ready {
   font-variant-numeric: tabular-nums;
 }
 .clock.low b {
-  color: #ff5a5a;
+  color: var(--coral);
   animation: tick 0.5s steps(2) infinite;
 }
 @keyframes tick {

@@ -9,6 +9,8 @@ import { own } from "../harness";
 interface Args {
   night: boolean;
   spin: boolean;
+  /** Time of day, 0-24 (overrides `night`); -1 = use `night`. */
+  hour: number;
 }
 /** What the story exposes to its `play` test. */
 interface Kit {
@@ -27,7 +29,8 @@ const GOLD = 0xffd86b;
 const meta: Meta<Args> = {
   title: "Kit/Prototype objects",
   parameters: { layout: "fullscreen" },
-  args: { night: false, spin: true },
+  args: { night: false, spin: true, hour: -1 },
+  argTypes: { hour: { control: { type: "range", min: -1, max: 24, step: 0.1 } } },
   render: (args) => {
     const el = document.createElement("div");
     el.style.cssText = "position:relative;width:100%;height:100vh;overflow:hidden";
@@ -38,7 +41,7 @@ const meta: Meta<Args> = {
     let off = () => {};
     let gone = false;
     const timer = setTimeout(async () => {
-      const st = stage(el, { night: args.night });
+      const st = stage(el, args.hour >= 0 ? { hour: args.hour } : { night: args.night });
       st.camera.position.set(0, 10, 25);
       st.camera.lookAt(0, 1.2, -1);
       const parts = new Particles(st.scene);
@@ -93,6 +96,8 @@ type Story = StoryObj<Args>;
 
 /** Every piece of the kit in daylight, spinning. Click the ground for a spark burst. */
 export const Day: Story = {};
+/** Golden hour: low warm sun, long shadows. */
+export const Sunset: Story = { args: { hour: 17.3 } };
 /** The same under the moon: the coin's glow and the bloom show up. */
 export const Night: Story = { args: { night: true } };
 

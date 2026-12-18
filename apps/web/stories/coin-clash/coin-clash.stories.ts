@@ -119,7 +119,7 @@ export const Playthrough: Story = {
       lcg().teleport(A, 0, 6.8, 2);
       await waitFor(() => expect(y(A)).toBeCloseTo(1.7, 1), { timeout: SLOW }); // feet on the head
       const before = lcg().score(A);
-      a.stick(0, 0, -0.4); // gently: about 2 m in the air, onto the pillar's 10
+      a.stick(0, 0, -0.55); // gently: about 2 m in the air, onto the pillar's 10 (-0.4 peaked right over the edge: frame timing decided it)
       await a.tap("Jump");
       await waitFor(() => expect(lcg().score(A)).toBe(before + 10), { timeout: SLOW });
       a.rest(0);

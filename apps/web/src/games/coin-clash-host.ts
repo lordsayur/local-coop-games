@@ -1,6 +1,8 @@
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { InputState } from "../controls";
-import { loadKit, pastel, type KitName } from "../kit";
+import { loadKit, clay, tone, type KitName } from "../kit";
 import { buddy, type Buddy } from "../kit/buddy";
 import { Particles } from "../kit/particles";
 import { stage } from "../kit/stage";
@@ -14,6 +16,7 @@ const AIR = 4; // ...and in the air: a jump is a commitment
 const GRAVITY = 22;
 const JUMP = 9; // peak 1.84 above the floor, about 4.9 m of air at full speed
 const GROUND_COINS = 20;
+const LANTERNS = [[-5.3, 7.5], [5.3, 7.5], [-HALF_W + 0.6, -HALF_D + 0.6], [HALF_W - 0.6, -HALF_D + 0.6], [-HALF_W + 0.6, HALF_D - 0.6], [HALF_W - 0.6, HALF_D - 0.6]];
 const ROUND = 120; // one minute of day, one of night
 const TILT = 0.7;
 const PUSH = 22; // knock speed a push gives; decays at DECAY: about 3.7 m, off any tower
@@ -38,8 +41,6 @@ const COINS: Record<number, { piece: KitName; color: number; scale: number }> = 
   5: { piece: "coin", color: 0x5fd6a4, scale: 1.25 },
   10: { piece: "gem", color: 0xc9b6f2, scale: 1.25 },
 };
-// one hue per tier, so height reads from above: mint 0.8, sky 1.6, lilac 2.4, peach 3.2
-const TIER_HUE = [0, 0.16, 0.3, 0.6];
 
 interface Avatar {
   mesh: THREE.Group;
@@ -87,13 +88,49 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   const st = stage(root);
   const { scene, camera } = st;
   const fx = new Particles(scene);
+  // each lantern is a warm light that comes on as it gets dark (made now, not when the kit loads: adding lights later rebuilds every shader)
+  const lamps = LANTERNS.map(([x, z]) => {
+    const l = new THREE.PointLight(0xffa850, 0, 8, 2);
+    l.position.set(x, 2.2, z);
+    scene.add(l);
+    return l;
+  });
   let gone = false;
 
-  // the field: a soft green slab inside the fence
-  const field = new THREE.Mesh(new THREE.BoxGeometry(HALF_W * 2 + 0.6, 0.1, HALF_D * 2 + 0.6), new THREE.MeshStandardMaterial({ color: pastel(0x9fd68a), roughness: 0.95 }));
-  field.position.y = -0.03; // top 2 cm over the stage's ground: no z-fighting
-  field.receiveShadow = true;
-  scene.add(field);
+  // the field: a raised diorama base (grass cap over an earth slab) that everything stands on; the stage floor drops away below
+  const GRASS = 0x61a34d; // the kit's grass
+  const BASE_W = 40;
+  const BASE_D = 30;
+  const earth = new THREE.Mesh(new RoundedBoxGeometry(BASE_W, 1.6, BASE_D, 4, 0.35), clay(0x94544a, { roughness: 0.9, bump: 0.05 }));
+  earth.position.y = -0.9;
+  const turf = new THREE.Mesh(new RoundedBoxGeometry(BASE_W + 0.3, 0.32, BASE_D + 0.3, 4, 0.15), clay(GRASS, { roughness: 0.85, bump: 0.04 }));
+  turf.position.y = -0.17; // top 1 cm under y = 0, where everyone stands
+  earth.receiveShadow = turf.receiveShadow = true;
+  scene.add(earth, turf);
+  st.ground.position.y = -4;
+  // grass tufts scattered over the base (decoration: players walk through them), clear of every block
+  {
+    const blade = (ry: number, tilt: number) => new THREE.ConeGeometry(0.045, 0.32, 4).translate(0, 0.16, 0).rotateZ(tilt).rotateY(ry);
+    const geo = mergeGeometries([blade(0, 0.25), blade(2.1, 0.3), blade(4.2, 0.2)]);
+    const N = 400;
+    const tufts = new THREE.InstancedMesh(geo, clay(0x74b85a, { roughness: 0.8, bump: 0 }), N);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    let n = 0;
+    for (let tries = 0; n < N && tries < N * 4; tries++) {
+      const x = (rnd() * 2 - 1) * (BASE_W / 2 - 0.4);
+      const z = (rnd() * 2 - 1) * (BASE_D / 2 - 0.4);
+      if (BLOCKS.some((o) => gapTo(o, x, z) < 0.3)) continue;
+      const k = 0.6 + rnd() * 0.8;
+      tufts.setMatrixAt(n++, m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, rnd() * 6.3), new THREE.Vector3(k, k, k)));
+    }
+    tufts.count = n;
+    tufts.receiveShadow = true;
+    scene.add(tufts);
+  }
 
   // --- the set, from the kit (it loads a moment after the field is up; the round does not wait) ---
   let gateMesh: THREE.Object3D | undefined;
@@ -102,24 +139,23 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   kit
     .then((k) => {
       if (gone) return;
-      const tiers = TIER_HUE.map(() => new Map<THREE.Material, THREE.Material>()); // block materials, recoloured per tier
-      const tinted = (o: THREE.Object3D, tier: number) =>
+      // only the parts named "cloth" take a tint (the plate's disc, the beam's lashings): wood and stone keep their colour
+      const recolour = (o: THREE.Object3D, color: number, glow = 0) =>
         o.traverse((c) => {
-          if (!(c instanceof THREE.Mesh)) return;
-          const m = c.material as THREE.MeshStandardMaterial;
-          if (!tiers[tier].has(m)) {
-            const n = m.clone();
-            n.color.offsetHSL(TIER_HUE[tier], 0, 0);
-            tiers[tier].set(m, n);
-          }
-          c.material = tiers[tier].get(m)!;
+          if (!(c instanceof THREE.Mesh) || (c.material as THREE.Material).name !== "cloth") return;
+          const m = (c.material as THREE.MeshStandardMaterial).clone();
+          m.color.set(tone(color));
+          m.emissive.set(tone(color)).multiplyScalar(glow);
+          c.material = m;
         });
-      const recolour = (o: THREE.Object3D, color: number) =>
-        o.traverse((c) => {
-          if (!(c instanceof THREE.Mesh)) return;
-          c.material = (c.material as THREE.MeshStandardMaterial).clone();
-          (c.material as THREE.MeshStandardMaterial).color.set(pastel(color));
-        });
+      // the kit's own earth and stone, for the tower columns
+      const mats: Record<string, THREE.Material> = {};
+      k.make("block").traverse((c) => c instanceof THREE.Mesh && (mats[(c.material as THREE.Material).name] = c.material as THREE.Material));
+      const stones: THREE.Matrix4[] = [];
+      const m4 = new THREE.Matrix4();
+      const q4 = new THREE.Quaternion();
+      const e3 = new THREE.Euler();
+      const s3 = new THREE.Vector3();
       const at = (name: KitName, x: number, y: number, z: number, ry = 0) => {
         const o = k.make(name);
         o.position.set(x, y, z);
@@ -129,18 +165,28 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       };
       for (const o of BLOCKS) {
         if (o.kind === "block") {
-          // stacked 2x2 kit blocks, one layer per tier, each squashed to 0.8 m
-          for (let layer = 0; layer * TIER < o.h - 1e-6; layer++)
-            for (let i = 0; i < o.w / 2; i++)
-              for (let j = 0; j < o.d / 2; j++) {
-                const b = at("block", o.x - o.w / 2 + 1 + 2 * i, layer * TIER, o.z - o.d / 2 + 1 + 2 * j);
-                b.scale.y = TIER / 0.87;
-                tinted(b, Math.min(layer, TIER_HUE.length - 1));
-              }
+          // one earth column up to the top tier, with stones pressed into its sides, under the kit's grass-capped block
+          const low = o.h - TIER;
+          if (low > 0) {
+            const col = new THREE.Mesh(new RoundedBoxGeometry(o.w - 0.04, low + 0.12, o.d - 0.04, 3, 0.14), mats.dirt);
+            col.position.set(o.x, (low + 0.12) / 2, o.z);
+            col.castShadow = col.receiveShadow = true;
+            scene.add(col);
+            for (let i = 0; i < low * 3; i++) {
+              const side = (i * 7 + Math.round(o.x * 3 + o.z)) % 4;
+              const along = ((Math.abs(i * 0.618 + o.x * 0.1) % 1) - 0.5) * (o.w - 0.5);
+              const r = 0.12 + ((i * 0.37) % 1) * 0.08;
+              const nx = side === 0 ? 1 : side === 1 ? -1 : 0;
+              const nz = side === 2 ? 1 : side === 3 ? -1 : 0;
+              stones.push(m4.compose(v3.set(o.x + nx * (o.w / 2 - 0.03) + (nz ? along : 0), 0.15 + ((i * 0.53) % 1) * (low - 0.2), o.z + nz * (o.d / 2 - 0.03) + (nx ? along : 0)), q4.setFromEuler(e3.set(i, i * 2, 0)), s3.set(r * 1.3, r * 0.8, r)).clone());
+            }
+          }
+          for (let i = 0; i < o.w / 2; i++)
+            for (let j = 0; j < o.d / 2; j++) at("block", o.x - o.w / 2 + 1 + 2 * i, low, o.z - o.d / 2 + 1 + 2 * j).scale.y = TIER / 0.87;
         } else if (o.kind === "stairs") at("stairs", o.x, 0, o.z);
         else if (o.kind === "plate") {
           const p = at("pad", o.x, 0, o.z);
-          recolour(p, 0xffd661);
+          recolour(p, 0xffd661, 0.4);
           plateMeshes.push(p);
         } else {
           // a beam: the kit plank is 3 m along z; stretch it to the gap (and widen the gate bridge)
@@ -148,7 +194,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
           const holder = new THREE.Group();
           const b = k.make("beam");
           b.scale.set(Math.max(0.4, along ? o.w : o.d) / 0.3, 1.4, (along ? o.d : o.w) / 3); // drawn a touch wider and thicker than it stands, so it reads from above
-          recolour(b, o.gate ? 0xc9b6f2 : 0xf5b08a);
+          if (o.gate) recolour(b, 0x5fe0ff, 1.5); // the vault bridge glows like a spell
           holder.add(b);
           holder.position.set(o.x, o.h - 0.16, o.z);
           if (!along) holder.rotation.y = Math.PI / 2;
@@ -162,13 +208,17 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
           }
         }
       }
+      const rocks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mats.stone, stones.length);
+      stones.forEach((mt, i) => rocks.setMatrixAt(i, mt));
+      rocks.castShadow = rocks.receiveShadow = true;
+      scene.add(rocks);
       // flags: gold on the centre tower and the vault; team colours on the two side towers in team mode
       const flag = (x: number, y: number, z: number, color: number) => {
         const f = at("flag", x, y, z, -Math.PI / 2);
         f.traverse((c) => {
           if (c instanceof THREE.Mesh && (c.material as THREE.Material).name === "cloth") {
             const m = (c.material as THREE.MeshStandardMaterial).clone();
-            m.color.set(pastel(color));
+            m.color.set(tone(color));
             c.material = m;
           }
         });
@@ -177,15 +227,18 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       flag(0.8, 3.2, -10.8, 0xffd661);
       if (teamMode) TEAMS.forEach((t, i) => flag((i ? 1 : -1) * 6.2, 3.2, -2.4, t.color));
       // a fence round the field, trees, bushes and rocks outside it, lanterns by the plates and the corners
-      for (let x = -HALF_W + 0.95; x < HALF_W; x += 1.9) for (const z of [-HALF_D - 0.4, HALF_D + 0.4]) at("fence", x, 0, z);
-      for (let z = -HALF_D + 0.95; z < HALF_D; z += 1.9) for (const x of [-HALF_W - 0.4, HALF_W + 0.4]) at("fence", x, 0, z, Math.PI / 2);
+      const place = (x: number, z: number, ry = 0) => new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, z);
+      const fences: THREE.Matrix4[] = [];
+      for (let x = -HALF_W + 0.95; x < HALF_W; x += 1.9) for (const z of [-HALF_D - 0.4, HALF_D + 0.4]) fences.push(place(x, z));
+      for (let z = -HALF_D + 0.95; z < HALF_D; z += 1.9) for (const x of [-HALF_W - 0.4, HALF_W + 0.4]) fences.push(place(x, z, Math.PI / 2));
+      scene.add(k.many("fence", fences));
       const around: [KitName, number, number][] = [
         ["tree", -17.5, -9], ["tree", 17.8, -7], ["tree", -18, 3], ["tree", 18.2, 6], ["tree", -6, -13.5], ["tree", 9, -13.8],
         ["bush", -16.8, -3], ["bush", 16.6, 1], ["bush", -3, -12.6], ["bush", 4, -12.8], ["bush", -12, 12.6], ["bush", 11, 12.7],
         ["rock", -17, 9.5], ["rock", 17, -11], ["rock", 13.5, -12.8], ["rock", -11, -13],
       ];
-      around.forEach(([n, x, z], i) => at(n, x, 0, z, i * 1.7));
-      for (const [x, z] of [[-5.3, 7.5], [5.3, 7.5], [-HALF_W + 0.6, -HALF_D + 0.6], [HALF_W - 0.6, -HALF_D + 0.6], [-HALF_W + 0.6, HALF_D - 0.6], [HALF_W - 0.6, HALF_D - 0.6]]) at("lantern", x, 0, z);
+      for (const n of ["tree", "bush", "rock"] as const) scene.add(k.many(n, around.flatMap(([m, x, z], i) => (m === n ? [place(x, z, i * 1.7)] : []))));
+      scene.add(k.many("lantern", LANTERNS.map(([x, z]) => place(x, z))));
       for (const c of coins) dress(c);
     })
     .catch((e) => console.error("kit failed to load", e));
@@ -193,14 +246,14 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   // --- rings and floating "+5"s (the kit particles do the sparks and dust) ---
   const rings: { m: THREE.Mesh; age: number; max: number; r: number }[] = [];
   const ring = (x: number, y: number, z: number, color: number, r: number) => {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: pastel(color), transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: tone(color), transparent: true, side: THREE.DoubleSide, depthWrite: false }));
     m.rotation.x = -Math.PI / 2;
     m.position.set(x, y + 0.08, z);
     scene.add(m);
     rings.push({ m, age: 0, max: 0.4, r });
   };
   const v3 = new THREE.Vector3();
-  const burst = (x: number, y: number, z: number, color: number, o: Parameters<Particles["burst"]>[2]) => fx.burst(v3.set(x, y, z), pastel(color), o);
+  const burst = (x: number, y: number, z: number, color: number, o: Parameters<Particles["burst"]>[2]) => fx.burst(v3.set(x, y, z), tone(color), o);
   let shake = 0;
   const pop = (x: number, y: number, z: number, text: string, color: string) => {
     const v = new THREE.Vector3(x, y, z).project(camera);
@@ -245,7 +298,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     shadow.rotation.x = -Math.PI / 2;
     scene.add(g, shadow);
     if (team >= 0) {
-      const r = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 28), new THREE.MeshBasicMaterial({ color: pastel(TEAMS[team].color), side: THREE.DoubleSide }));
+      const r = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 28), new THREE.MeshBasicMaterial({ color: tone(TEAMS[team].color), side: THREE.DoubleSide }));
       r.position.z = 0.01;
       shadow.add(r);
     }
@@ -319,7 +372,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const rows: HTMLElement[] = [];
     if (teamMode)
       TEAMS.forEach((t, i) => {
-        rows.push(row(hex(pastel(t.color).getHex()), `Team ${t.name}`, teamScore[i], "team"));
+        rows.push(row(hex(tone(t.color).getHex()), `Team ${t.name}`, teamScore[i], "team"));
         for (const [id, a] of avatars) if (a.team === i) rows.push(player(id));
       });
     else for (const id of avatars.keys()) rows.push(player(id));
@@ -328,7 +381,6 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     hud.replaceChildren(...rows, left);
   };
   let t0 = performance.now();
-  let night = false;
   if (finish) {
     const place = (x: number, z: number, v: number) => {
       const y = floorAt(x, z, 99);
@@ -356,6 +408,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (import.meta.env.DEV) {
       // test hooks (dev server and Storybook only): let the checks drive players
       (window as unknown as { __lcg?: object }).__lcg = {
+        ids: () => [...avatars.keys()],
         pos: (id: string) => avatars.get(id)?.mesh.position.toArray(),
         coins: () => coins.map((c) => ({ x: c.x, z: c.z, y: c.y, v: c.v })),
         teleport: (id: string, x: number, z: number, y = 0) => {
@@ -549,7 +602,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         clockText.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
         clock.classList.toggle("low", left <= 10);
       }
-      if (!night && el >= ROUND / 2) (night = true), st.night(true);
+      st.hour(12 + (el / ROUND) * 12); // noon to midnight: the sun sets at 1:00 left
+      for (const l of lamps) l.intensity = st.dark() * 5;
     }
     for (const a of avatars.values()) {
       if (a.wantPush && now >= a.readyAt && !over && a.daze <= 0) push(a, now);
@@ -639,7 +693,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
           const col = COINS[c.v].color;
           burst(c.x, c.holder.position.y, c.z, col, { n: 10 + c.v * 2, speed: 2.5 + c.v * 0.15, up: 3, life: 0.8 });
           ring(c.x, c.y, c.z, col, 1 + c.v * 0.1);
-          pop(c.x, c.holder.position.y + 0.8, c.z, `+${c.v}`, hex(pastel(col).getHex()));
+          pop(c.x, c.holder.position.y + 0.8, c.z, `+${c.v}`, hex(tone(col).getHex()));
           drawHud();
         }
     }

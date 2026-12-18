@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { pastel } from "./index";
+import { clay, tone } from "./index";
 
-/** A player figure: a soft pastel bean in the player's colour, with arms and legs on pivots for a game to swing. */
+/** A player figure: a clay bean in the player's colour, with arms and legs on pivots for a game to swing. */
 export interface Buddy {
   root: THREE.Group; // feet on y = 0, facing +z
   body: THREE.Group; // bobs while walking
@@ -11,14 +11,14 @@ export interface Buddy {
   legR: THREE.Group;
 }
 
-const cream = new THREE.MeshStandardMaterial({ color: pastel(0xfff3df), roughness: 0.6 });
-const ink = new THREE.MeshStandardMaterial({ color: 0x2e2530, roughness: 0.4 });
-const blush = new THREE.MeshStandardMaterial({ color: pastel(0xff8a9a), roughness: 0.7 });
+const cream = clay(tone(0xfff3df), { roughness: 0.6 });
+const ink = clay(0x2e2530, { roughness: 0.35, sheen: 0, bump: 0 });
+const blush = clay(tone(0xff8a9a), { roughness: 0.7 });
 
-/** A new figure, 1.75 m tall. `color` is the player's colour (made pastel here); `accent` tints the cap (team colour). */
+/** A new figure, 1.75 m tall. `color` is the player's colour (toned here); `accent` tints the cap (team colour). */
 export function buddy(color: THREE.ColorRepresentation, accent: THREE.ColorRepresentation = 0xffd661): Buddy {
-  const coat = new THREE.MeshStandardMaterial({ color: pastel(color), roughness: 0.55 });
-  const cap = new THREE.MeshStandardMaterial({ color: pastel(accent), roughness: 0.5 });
+  const coat = clay(tone(color), { roughness: 0.6 });
+  const cap = clay(tone(accent), { roughness: 0.55 });
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);

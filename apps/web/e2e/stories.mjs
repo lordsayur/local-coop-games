@@ -36,7 +36,7 @@ for (const id of ids) {
     const end = await page.evaluate(() => window.__end);
     verdict = end.e === "storyRendered" && !errors.length ? "" : `${end.e} ${end.a} ${errors.join("; ")}`;
     await page.waitForTimeout(3000); // the Blender models stream in after the round starts: let them land before the picture
-    await page.screenshot({ path: `${SHOTS}/story-${id}.png` });
+    await page.screenshot({ path: `${SHOTS}/story-${id}.png`, timeout: 180_000 }); // software GL with AO is slow
   } catch (e) {
     verdict = String(e.message ?? e);
   }

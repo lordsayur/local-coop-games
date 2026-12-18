@@ -624,7 +624,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     gateF = THREE.MathUtils.clamp(gateF + (now < gateUntil ? dt / 0.6 : -dt / 0.5), 0, 1);
     if (gateMesh) gateMesh.scale.z = Math.max(0.001, smooth(gateF, 0, 1));
 
-    // horizontal motion in small steps: a hard shove must not carry anyone through a thin wall
+    // motion in small steps: a hard shove must not carry anyone through a thin wall, nor a slow frame drop anyone
+    // through a beam (a frame may be a quarter second on a weak machine, and game time keeps up with the clock)
     const steps = Math.ceil(dt / 0.02);
     const h = dt / steps;
     for (let s = 0; s < steps; s++) {
@@ -644,32 +645,35 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         walls(p, gateF);
       }
       collide();
+      for (const a of avatars.values()) {
+        const p = a.mesh.position;
+        const floorY = floorOf(a);
+        if (a.jump && p.y <= floorY + 0.01 && !over && a.daze <= 0) {
+          a.vy = JUMP;
+          a.squash = -0.5;
+          burst(p.x, p.y + 0.1, p.z, 0xfff3df, { n: 8, speed: 1.6, up: 0.6, life: 0.45 });
+        }
+        a.vy -= GRAVITY * h;
+        p.y += a.vy * h;
+        if (a.air) a.peak = Math.max(a.peak, p.y);
+        if (p.y <= floorY) {
+          const impact = -a.vy;
+          if (a.air && impact > 5) {
+            burst(p.x, floorY + 0.1, p.z, 0xfff3df, { n: Math.min(24, Math.round(impact * 1.5)), speed: 1.5 + impact * 0.2, up: 0.8, life: 0.5 });
+            a.squash = Math.min(1, impact / 14);
+            if (impact > 10) (shake = Math.max(shake, 0.5)), ring(p.x, floorY, p.z, 0xfff3df, 1.3);
+            if (a.peak - floorY >= DAZE_FALL && !over) a.daze = DAZE; // a long fall: seeing stars for a moment
+          }
+          p.y = floorY;
+          a.vy = 0;
+          a.air = false;
+          a.peak = p.y;
+        } else if (p.y > floorY + 0.05) a.air = true;
+      }
     }
     for (const [id, a] of avatars) {
       const p = a.mesh.position;
-      const floorY = floorOf(a);
-      if (a.jump && p.y <= floorY + 0.01 && !over && a.daze <= 0) {
-        a.vy = JUMP;
-        a.squash = -0.5;
-        burst(p.x, p.y + 0.1, p.z, 0xfff3df, { n: 8, speed: 1.6, up: 0.6, life: 0.45 });
-      }
       a.jump = false; // a press only counts on the frame it lands in (no buffering: timing matters)
-      a.vy -= GRAVITY * dt;
-      p.y += a.vy * dt;
-      if (a.air) a.peak = Math.max(a.peak, p.y);
-      if (p.y <= floorY) {
-        const impact = -a.vy;
-        if (a.air && impact > 5) {
-          burst(p.x, floorY + 0.1, p.z, 0xfff3df, { n: Math.min(24, Math.round(impact * 1.5)), speed: 1.5 + impact * 0.2, up: 0.8, life: 0.5 });
-          a.squash = Math.min(1, impact / 14);
-          if (impact > 10) (shake = Math.max(shake, 0.5)), ring(p.x, floorY, p.z, 0xfff3df, 1.3);
-          if (a.peak - floorY >= DAZE_FALL && !over) a.daze = DAZE; // a long fall: seeing stars for a moment
-        }
-        p.y = floorY;
-        a.vy = 0;
-        a.air = false;
-        a.peak = p.y;
-      } else if (p.y > floorY + 0.05) a.air = true;
       a.shadow.position.set(p.x, floorAt(p.x, p.z, p.y, gateF) + 0.02, p.z);
       if (a.daze > 0 && Math.random() < dt * 10) burst(p.x, p.y + 2, p.z, 0xffd661, { n: 2, speed: 1.2, up: 0.3, life: 0.5 });
       if ((a.ix || a.iz) && a.daze <= 0) {

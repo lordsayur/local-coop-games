@@ -246,7 +246,7 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
   const clock = new THREE.Clock();
   let raf = 0;
   // adaptive quality: from 1 s to 3 s in, look at the median frame time (load hitches are outliers). Over 1/30 s,
-  // go lite for good: no AO, bloom or sheen, a smaller shadow map, fewer environment bakes. Lit the same, just cheaper.
+  // go lite for good: no AO or bloom, no sheen on new materials, a smaller shadow map, fewer environment bakes. Lit the same, just cheaper.
   const times: number[] = [];
   let probing = true;
   const lite = () => {
@@ -257,15 +257,12 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
     sun.shadow.map = null;
     bakeEvery = 1.2;
     blendEvery = 0.4;
-    scene.traverse((o) => {
-      const m = (o as THREE.Mesh).material;
-      for (const x of Array.isArray(m) ? m : m ? [m] : [])
-        if (x instanceof THREE.MeshPhysicalMaterial && x.sheen > 0) (x.sheen = 0), (x.needsUpdate = true);
-    });
+    // Materials already built keep their sheen: turning it off changes their shaders, and recompiling every one at
+    // once froze a slow machine for seconds (it is the slow machines that come here). New ones skip it (`clay()`).
   };
   const tick = () => {
     const raw = clock.getDelta();
-    const dt = Math.min(raw, 0.1);
+    const dt = Math.min(raw, 0.25); // games step their physics finely: up to 4 fps the game keeps real time
     if (probing && clock.elapsedTime > 1) {
       times.push(raw);
       if (clock.elapsedTime > 3) {

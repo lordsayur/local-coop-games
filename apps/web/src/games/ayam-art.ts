@@ -162,8 +162,17 @@ export function coop(team: number): THREE.Group {
   g.add(mat);
   return g;
 }
-export const TEAM_COLORS = [0x5fd6a4, 0xf2727a];
-export const TEAM_NAMES = ["Mint", "Coral"];
+/** Blue against yellow: tells apart for colour-blind players too, and red stays free for hazards. */
+export const TEAM_COLORS = [0x4f8fe8, 0xffc53d];
+export const TEAM_NAMES = ["Biru", "Kuning"];
+/** Each team's hat, a second cue besides the colour: a wide conical terendak (Biru) or a songkok (Kuning). */
+export function hat(team: number): THREE.Mesh {
+  const m = clay(tone(TEAM_COLORS[team]).offsetHSL(0, 0.05, team ? -0.06 : 0.06), { roughness: 0.6 });
+  const o = team ? new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.32, 0.28, 20), m) : new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.34, 20), m);
+  o.position.y = team ? 1.66 : 1.76;
+  o.castShadow = true;
+  return o;
+}
 
 /** A car of any colour, 3.6 m long, front toward +z, wheels on y = 0. */
 export function car(color: number): THREE.Group {
@@ -200,7 +209,7 @@ export interface Hen {
   legL: THREE.Group;
   legR: THREE.Group;
 }
-const FEATHERS = [0xfff3df, 0xc58a55, 0x6b5a52, 0xf2d9a4];
+const FEATHERS = [0xfff6e6, 0xf6e7c8, 0xfffaf2]; // cream and white: they read against grass, road and both team colours
 export function chicken(i: number): Hen {
   const col = FEATHERS[i % FEATHERS.length];
   const fur = clay(tone(col), { roughness: 0.85, bump: 0.05 });
@@ -221,7 +230,7 @@ export function chicken(i: number): Hen {
   const beak = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 6), gold);
   beak.rotation.x = Math.PI / 2;
   beak.position.set(0, 0.05, 0.14);
-  head.add(beak, ball(0.04, red, 0, 0.18, 0.02, 0.6, 1, 1.3), ball(0.03, red, 0, -0.02, 0.12, 1, 1.4, 1));
+  head.add(beak, ball(0.07, red, 0, 0.2, 0.0, 0.6, 1, 1.5), ball(0.04, red, 0, -0.03, 0.12, 1, 1.4, 1)); // a big red comb: a chicken at a glance
   for (const sx of [-1, 1]) head.add(ball(0.022, ink, sx * 0.07, 0.09, 0.08));
   const wing = (sx: number) => {
     const p = new THREE.Group();
@@ -351,6 +360,8 @@ export function balai(): THREE.Group {
   roof.rotation.y = Math.PI / 4;
   roof.position.y = 3.2;
   roof.castShadow = true;
+  roof.name = "roof"; // the game fades it while someone is under it
+  (roof.material as THREE.Material).transparent = true;
   g.add(roof, box(1.6, 0.45, 0.5, post, 0, 0, -0.6, 0.04)); // a bench
   return g;
 }

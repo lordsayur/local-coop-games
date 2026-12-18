@@ -15,10 +15,10 @@ const cream = clay(tone(0xfff3df), { roughness: 0.6 });
 const ink = clay(0x2e2530, { roughness: 0.35, sheen: 0, bump: 0 });
 const blush = clay(tone(0xff8a9a), { roughness: 0.7 });
 
-/** A new figure, 1.75 m tall. `color` is the player's colour (toned here); `accent` tints the cap (team colour). */
-export function buddy(color: THREE.ColorRepresentation, accent: THREE.ColorRepresentation = 0xffd661): Buddy {
+/** A new figure, 1.75 m tall. `color` is the coat (toned here); `accent` tints the cap. `cap: false` leaves the head bare for a game's own hat. */
+export function buddy(color: THREE.ColorRepresentation, accent: THREE.ColorRepresentation = 0xffd661, cap = true): Buddy {
   const coat = clay(tone(color), { roughness: 0.6 });
-  const cap = clay(tone(accent), { roughness: 0.55 });
+  const capMat = clay(tone(accent), { roughness: 0.55 });
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -45,8 +45,10 @@ export function buddy(color: THREE.ColorRepresentation, accent: THREE.ColorRepre
   put(body, new THREE.SphereGeometry(0.26, 20, 14), cream, 0, 0.78, 0.15).scale.set(1, 1.1, 0.6); // the tummy
   const head = put(body, new THREE.SphereGeometry(0.33, 24, 18), coat, 0, 1.38, 0);
   head.scale.set(1, 0.95, 1);
-  put(body, new THREE.SphereGeometry(0.3, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), cap, 0, 1.5, -0.02).scale.set(1.08, 0.75, 1.08); // a cap
-  put(body, new THREE.SphereGeometry(0.12, 12, 8), cap, 0, 1.52, 0.26).scale.set(1.5, 0.25, 1.2); // its peak
+  if (cap) {
+    put(body, new THREE.SphereGeometry(0.3, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), capMat, 0, 1.5, -0.02).scale.set(1.08, 0.75, 1.08); // a cap
+    put(body, new THREE.SphereGeometry(0.12, 12, 8), capMat, 0, 1.52, 0.26).scale.set(1.5, 0.25, 1.2); // its peak
+  }
   for (const sx of [-1, 1]) {
     put(body, new THREE.SphereGeometry(0.05, 12, 8), ink, sx * 0.12, 1.38, 0.29).scale.set(1, 1.3, 0.6);
     put(body, new THREE.SphereGeometry(0.06, 12, 8), blush, sx * 0.2, 1.29, 0.25).scale.set(1, 0.6, 0.4);

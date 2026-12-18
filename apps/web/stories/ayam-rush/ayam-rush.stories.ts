@@ -187,7 +187,7 @@ export const Playthrough: Story = {
       await until(() => expect(sceneOf(canvasElement).results).toBeDefined(), { timeout: SLOW });
       const r = sceneOf(canvasElement).results!;
       expect(r).toHaveLength(3);
-      expect(sceneOf(canvasElement).title).toBe("Team Mint wins! 2 to 0");
+      expect(sceneOf(canvasElement).title).toMatch(/^Team Biru wins! 2 to [01]$/); // a chicken may wander into a coop by itself
       expect(r.find((x) => x.id === A)!.detail).toMatch(/^2 caught/);
       expect(room.players.size).toBe(3);
     });

@@ -91,7 +91,7 @@ try {
   assert.equal(await host.locator(".hud .team").count(), 2, "one row per coop");
   assert.equal(await host.textContent(".hud small"), "Chickens loose: 15");
 
-  // Alice (seat 0, team Mint, west) walks a chicken into her coop: it is locked in and scores
+  // Alice (seat 0, team Biru, west) walks a chicken into her coop: it is locked in and scores
   await lcg("give", ids[0], 0);
   await lcg("teleport", ids[0], -7.9, -9.5); // inside the west coop (PENS[0] in ayam-map.ts)
   await host.waitForFunction(() => document.querySelector(".hud small")?.textContent === "Chickens loose: 14");
@@ -100,7 +100,7 @@ try {
   assert.equal(await host.locator(".over").isVisible(), false, "the round must not end while chickens and time remain");
   await host.evaluate(() => window.__lcg.warp(200));
   await host.waitForSelector(".over:not([hidden])");
-  assert.equal(await host.textContent(".summary h2"), "Team Mint wins! 1 to 0");
+  assert.equal(await host.textContent(".summary h2"), "Team Biru wins! 1 to 0");
   assert.match((await host.$$eval(".summary li", (l) => l.map((x) => x.textContent)))[0], /^Alice1 caught/);
   await alice.waitForFunction(() => document.querySelector(".note")?.textContent?.startsWith("Game over"));
   await host.screenshot({ path: `${SHOTS}/6-summary.png` });

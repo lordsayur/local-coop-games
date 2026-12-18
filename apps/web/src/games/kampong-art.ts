@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { pastel } from "../kit";
-import { BLOCKS, type Block, gapTo, HALF_D, HALF_W } from "./coin-clash-map";
+import { BLOCKS, type Block, gapTo, HALF_D, HALF_W } from "./kampong-map";
 
 export const hash = (n: number) => (((Math.sin(n * 127.1) * 43758.5453) % 1) + 1) % 1; // stable "random": scenery must not change between mounts
 

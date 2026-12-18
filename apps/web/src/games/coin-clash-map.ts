@@ -1,109 +1,129 @@
-// Coin Clash level: a Brunei kampong compound. Pure data and maths (no three.js), so the host file stays about
-// rendering and this stays checkable (see e2e/map.mjs).
+// Coin Clash level: towers of kit blocks joined by narrow beams. Pure data and maths (no three.js), so the host stays
+// about rendering and this stays checkable (e2e/coin-map.mjs).
 //
-// Platforms are solid from the side and walkable on top. Roofs are steep and not walkable (see ROOFS).
-// Tiers rise 0.8 (a jump clears 1.84): the stilt floors, the truck bed, the boat and the first crates are 0.8-0.95, then
-// crates stack up in steps of 0.8 to the water-tower deck and the crate top at 3.2.
-// Coin value follows how hard the spot is: the ground 1, the easy platforms 5, the few 10s on the hardest spots.
-// A real crate is 0.8 m, so a "crate" block is a stack of them (the art tiles the block with 0.8 m crates).
+// A jump rises 1.84 and carries about 4.9 m on the flat, so every tier is 0.8 (one kit block) above the last.
+// Each side: stairs -> 0.8 -> 1.6, a 1.5 m gap up to 2.4, then 3.2, and a beam across to the centre tower.
+// Behind the centre tower, the vault is 6.4 m away: too far to jump. Its bridge only runs while someone stands on a
+// plate on the ground (one stays down, a teammate goes up). In front, a lone 2.4 pillar: a long leap down from the
+// centre tower, or a jump off a friend's head (heads are walkable).
+// Coin value follows the risk: the ground 1, 0.8 to 2.4 is 5, the 3.2 tops, the beams, the pillar and the vault 10.
 
-export const HALF_W = 19;
-export const HALF_D = 12;
-export const RADIUS = 0.5;
+export const HALF_W = 15;
+export const HALF_D = 11;
+export const RADIUS = 0.45;
+export const STEP = 0.36; // walk straight up anything this low: stair steps, plates
+export const FOOT = 0.2; // you still stand on an edge while your centre is this far past it
+export const HEAD = 1.7; // standing on someone's head puts your feet this high above theirs
+export const TIER = 0.8;
 
-export type Kind = "rumah" | "serambi" | "post" | "truck" | "cab" | "pondok" | "crate" | "tower" | "boat";
-
+export type Kind = "block" | "stairs" | "beam" | "plate";
 export interface Block {
   kind: Kind;
   x: number;
   z: number;
   w: number;
   d: number;
-  h: number;
-  v: number; // value of each coin on top
-  n: number; // how many coins sit on top (0 = a stepping stone or a wall)
-  at?: [number, number][]; // coin spots relative to the centre; default: end to end along the long side
+  h: number; // top
+  t?: number; // thickness, for things that float (beams); default: down to the ground
+  gate?: boolean; // the vault bridge: only there while a plate is down
 }
 
-const POSTS: Block[] = [-15.2, -12, -8.8].flatMap((x) => [-6.7, -2.3].map((z) => ({ kind: "post" as const, x, z, w: 0.4, d: 0.4, h: 3.6, v: 0, n: 0 })));
+const side = (s: 1 | -1): Block[] => [
+  { kind: "stairs", x: 13 * s, z: 0.2, w: 1.2, d: 1.6, h: 0.8 }, // climbs toward the back (-z)
+  { kind: "block", x: 13 * s, z: -1.6, w: 2, d: 2, h: 0.8 },
+  { kind: "block", x: 11 * s, z: -1.6, w: 2, d: 2, h: 1.6 },
+  { kind: "block", x: 7.5 * s, z: -1.6, w: 2, d: 2, h: 2.4 }, // 1.5 m gap: the first real jump
+  { kind: "block", x: 5.5 * s, z: -1.6, w: 2, d: 2, h: 3.2 },
+  { kind: "beam", x: 2.75 * s, z: -1.6, w: 3.5, d: 0.3, h: 3.2, t: 0.16 },
+  { kind: "block", x: 8 * s, z: 5, w: 2, d: 2, h: 0.8 }, // a low step near the spawn
+  { kind: "plate", x: 4 * s, z: 7.5, w: 1.1, d: 1.1, h: 0.35 },
+];
 
 export const BLOCKS: Block[] = [
-  // the Rumah Melayu: 8 x 7 on stilts. The enclosed rooms are a solid mass under the steep roof; the front serambi (veranda) is the stage.
-  { kind: "rumah", x: 0, z: -5.2, w: 8, d: 4.6, h: 6.5, v: 0, n: 0 },
-  { kind: "serambi", x: 0, z: -1.7, w: 8, d: 2.4, h: 0.8, v: 5, n: 2, at: [[-2.6, 0], [2.6, 0]] },
-  // the bangsal (open timber carport) on the left: eight posts' worth of roof over the pickup truck, which is the way up
-  ...POSTS,
-  { kind: "truck", x: -13.15, z: -4.5, w: 2.5, d: 1.9, h: 0.95, v: 5, n: 1 }, // the load bed
-  { kind: "cab", x: -11.2, z: -4.5, w: 1.4, d: 1.9, h: 1.7, v: 10, n: 1 },
-  { kind: "truck", x: -10.05, z: -4.5, w: 0.9, d: 1.9, h: 0.95, v: 0, n: 0 }, // the bonnet
-  // the pondok / gerai (village stall) on the right: a raised deck under a pitched roof
-  { kind: "pondok", x: 11, z: -4.5, w: 5, d: 3.5, h: 0.8, v: 5, n: 2 },
-  // crate steps up to the top of the water tower, far left
-  { kind: "crate", x: -17.4, z: -1.8, w: 1.6, d: 1.6, h: 0.8, v: 0, n: 0 },
-  { kind: "crate", x: -17.4, z: -3.6, w: 1.6, d: 1.6, h: 1.6, v: 0, n: 0 },
-  { kind: "crate", x: -17.4, z: -5.4, w: 1.6, d: 1.6, h: 2.4, v: 5, n: 1 },
-  { kind: "tower", x: -17.3, z: -8.6, w: 3, d: 2.6, h: 3.2, v: 10, n: 1, at: [[0, 0.5]] },
-  // crate steps up to a 10 on the right
-  { kind: "crate", x: 16, z: 3, w: 1.6, d: 1.6, h: 0.8, v: 0, n: 0 },
-  { kind: "crate", x: 16, z: 1.2, w: 1.6, d: 1.6, h: 1.6, v: 0, n: 0 },
-  { kind: "crate", x: 16, z: -0.6, w: 1.6, d: 1.6, h: 2.4, v: 5, n: 1 },
-  { kind: "crate", x: 16, z: -2.4, w: 1.6, d: 1.6, h: 3.2, v: 10, n: 1 },
-  // front: small stacks to hop on
-  { kind: "crate", x: -7, z: 6.5, w: 1.6, d: 1.6, h: 0.8, v: 5, n: 1 },
-  { kind: "crate", x: -8.8, z: 6.5, w: 1.6, d: 1.6, h: 1.6, v: 5, n: 1 },
-  { kind: "crate", x: 6, z: 6.5, w: 1.6, d: 1.6, h: 0.8, v: 5, n: 1 },
-  // the perahu pulled up on the sand at the river bank, behind the house
-  { kind: "boat", x: 3, z: -10.4, w: 4.5, d: 1.5, h: 0.8, v: 5, n: 1 },
+  ...side(-1),
+  ...side(1),
+  { kind: "block", x: 0, z: -1.6, w: 2, d: 2, h: 3.2 }, // the centre tower
+  { kind: "block", x: 0, z: -10, w: 2, d: 2, h: 3.2 }, // the vault
+  { kind: "beam", x: 0, z: -5.8, w: 0.6, d: 6.4, h: 3.2, t: 0.16, gate: true },
+  { kind: "block", x: 0, z: 5, w: 2, d: 2, h: 2.4 }, // the lone pillar
+];
+export const GATE = BLOCKS.find((o) => o.gate)!;
+export const PLATES = BLOCKS.filter((o) => o.kind === "plate");
+
+/** Fixed coins (worth more than the ground ones, and they come back a while after they are taken). */
+export const SPOTS: { x: number; z: number; v: number }[] = [
+  ...[-1, 1].flatMap((s) => [
+    { x: 11 * s, z: -1.6, v: 5 },
+    { x: 7.5 * s, z: -1.6, v: 5 },
+    { x: 8 * s, z: 5, v: 5 },
+    { x: 5.5 * s, z: -1.6, v: 10 },
+    { x: 2.75 * s, z: -1.6, v: 10 }, // mid-beam
+  ]),
+  { x: 0, z: -1.6, v: 10 },
+  { x: 0, z: 5, v: 10 },
+  { x: -0.5, z: -10, v: 10 },
+  { x: 0.5, z: -10, v: 10 },
 ];
 
-/** Roof volumes (eave to ridge): not collision, only for `hides`, so a player under a roof still gets the see-through outline. */
-export const ROOFS = [
-  { x: 0, z: -4, w: 9.2, d: 8.2, y0: 3.2, y1: 6.5 },
-  { x: -12, z: -4.5, w: 8.2, d: 6.2, y0: 3.6, y1: 5.6 },
-  { x: 11, z: -4.5, w: 6.2, d: 4.7, y0: 3.0, y1: 4.6 },
-];
+/** Stairs are four 0.2 steps for the physics (the art draws one piece). Step i is 0.4 deep, rising toward -z. */
+const steps = (o: Block): Block[] =>
+  [0, 1, 2, 3].map((i) => ({ kind: "block", x: o.x, z: o.z + o.d / 2 - 0.2 - 0.4 * i, w: o.w, d: 0.4, h: 0.2 * (i + 1) }));
 
-/** Loose things on the ground that players (and pushes) shove around. They stay on the ground. */
-export type PropKind = "ball" | "barrel" | "box" | "chicken";
-export const PROP_SPEC: Record<PropKind, { r: number; mass: number; bounce: number; drag: number }> = {
-  ball: { r: 0.3, mass: 0.3, bounce: 0.8, drag: 0.7 }, // a sepak takraw ball: light, rolls far
-  barrel: { r: 0.42, mass: 2, bounce: 0.3, drag: 3 },
-  box: { r: 0.42, mass: 1.4, bounce: 0.2, drag: 5 },
-  chicken: { r: 0.28, mass: 0.5, bounce: 0.3, drag: 6 }, // wanders, and runs from players
-};
-export const PROPS: { kind: PropKind; x: number; z: number }[] = [
-  { kind: "ball", x: 2, z: 4 },
-  { kind: "ball", x: -3, z: 3.5 },
-  { kind: "barrel", x: -6, z: 1.5 },
-  { kind: "barrel", x: -5.4, z: 2.6 },
-  { kind: "barrel", x: 15, z: 8.8 },
-  { kind: "barrel", x: 7, z: 1 },
-  { kind: "box", x: -4, z: 4.5 },
-  { kind: "box", x: 4, z: 3 },
-  { kind: "chicken", x: 14, z: 6 },
-  { kind: "chicken", x: 12.5, z: 3 },
-  { kind: "chicken", x: 6.5, z: 4.5 },
-  { kind: "chicken", x: -2, z: 5.5 },
-];
+/** The solid boxes this frame, with the gate bridge run out `gate` of the way (0..1) from the centre tower. */
+export const solids = (gate = 1): Block[] =>
+  BLOCKS.flatMap((o) => {
+    if (o.kind === "stairs") return steps(o);
+    if (!o.gate) return [o];
+    if (gate <= 0.01) return [];
+    const front = o.z + o.d / 2; // the centre tower's end
+    return [{ ...o, d: o.d * gate, z: front - (o.d * gate) / 2 }];
+  });
+
+const bottom = (o: Block) => (o.t ? o.h - o.t : 0);
 
 /** Distance from a point to a block's footprint (0 inside). */
 export const gapTo = (o: Block, x: number, z: number) =>
   Math.hypot(x - Math.min(Math.max(x, o.x - o.w / 2), o.x + o.w / 2), z - Math.min(Math.max(z, o.z - o.d / 2), o.z + o.d / 2));
 
-/** Height of the floor under a point: the tallest block it is (mostly) over. */
-export const floorAt = (x: number, z: number, _y: number, _vy: number) => {
+/** Height of the floor under feet at (x, y, z): the highest top below the feet (or a step up). Tops above are ceilings you pass. */
+export const floorAt = (x: number, z: number, y: number, gate = 1) => {
   let g = 0;
-  for (const o of BLOCKS) if (gapTo(o, x, z) < RADIUS * 0.6) g = Math.max(g, o.h);
+  for (const o of solids(gate)) if (o.h <= y + STEP && gapTo(o, x, z) < FOOT) g = Math.max(g, o.h);
   return g;
 };
 
-/** Is the straight line from the camera `c` to the point `p` cut by a platform or a roof? (slab test on each box) */
-export const hides = (c: { x: number; y: number; z: number }, p: { x: number; y: number; z: number }) =>
-  [...BLOCKS.map((o) => ({ ...o, y0: 0.02, y1: o.h - 0.02 })), ...ROOFS].some((o) => {
+/** Keep a body (feet at y, 1.8 tall) out of the sides of whatever it overlaps in height. Returns the push-out normal, if any. */
+export const walls = (p: { x: number; y: number; z: number }, gate = 1, r = RADIUS) => {
+  let nx = 0;
+  let nz = 0;
+  if (p.x < -HALF_W + r) (p.x = -HALF_W + r), (nx = 1);
+  if (p.x > HALF_W - r) (p.x = HALF_W - r), (nx = -1);
+  if (p.z < -HALF_D + r) (p.z = -HALF_D + r), (nz = 1);
+  if (p.z > HALF_D - r) (p.z = HALF_D - r), (nz = -1);
+  for (const o of solids(gate)) {
+    if (p.y >= o.h - STEP || p.y + 1.8 <= bottom(o)) continue; // on top (or stepping up), or passing under
+    const cx = Math.min(Math.max(p.x, o.x - o.w / 2), o.x + o.w / 2);
+    const cz = Math.min(Math.max(p.z, o.z - o.d / 2), o.z + o.d / 2);
+    const dx = p.x - cx;
+    const dz = p.z - cz;
+    const dist = Math.hypot(dx, dz);
+    if (dist < r && dist > 0) {
+      p.x += (dx / dist) * (r - dist);
+      p.z += (dz / dist) * (r - dist);
+      nx = dx / dist;
+      nz = dz / dist;
+    }
+  }
+  return nx || nz ? [nx, nz] : undefined;
+};
+
+/** Is the straight line from the camera `c` to the point `p` cut by a block? (slab test on each box) */
+export const hides = (c: { x: number; y: number; z: number }, p: { x: number; y: number; z: number }, gate = 1) =>
+  solids(gate).some((o) => {
     let t0 = 0;
     let t1 = 0.97; // stop just short of the player
-    const lo = [o.x - o.w / 2 + 0.02, o.y0, o.z - o.d / 2 + 0.02];
-    const hi = [o.x + o.w / 2 - 0.02, o.y1, o.z + o.d / 2 - 0.02];
+    const lo = [o.x - o.w / 2 + 0.02, bottom(o) + 0.02, o.z - o.d / 2 + 0.02];
+    const hi = [o.x + o.w / 2 - 0.02, o.h - 0.02, o.z + o.d / 2 - 0.02];
     const a = [c.x, c.y, c.z];
     const d = [p.x - c.x, p.y - c.y, p.z - c.z];
     for (let i = 0; i < 3; i++) {
@@ -119,12 +139,3 @@ export const hides = (c: { x: number; y: number; z: number }, p: { x: number; y:
     }
     return true;
   });
-
-/** Where a block's coins go: explicit spots, else end to end along the long side (pickups are 0.9 wide, so keep them apart). */
-export const coinSpots = (o: Block): [number, number][] =>
-  o.at
-    ? o.at.map(([x, z]) => [o.x + x, o.z + z])
-    : Array.from({ length: o.n }, (_, i) => {
-        const f = o.n < 2 ? 0 : (i / (o.n - 1) - 0.5) * ((o.w >= o.d ? o.w : o.d) - 0.8);
-        return (o.w >= o.d ? [o.x + f, o.z] : [o.x, o.z + f]) as [number, number];
-      });

@@ -11,7 +11,7 @@ try {
   const host = await b.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
   host.on("pageerror", (e) => errors.push(e.message));
-  await host.goto(`${APP}#/host/coin-clash`);
+  await host.goto(`${APP}#/host/kampong`);
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join");
   const url = await host.textContent(".url");
   await host.screenshot({ path: `${SHOTS}/1-lobby-empty.png` });
@@ -36,7 +36,7 @@ try {
   await host.waitForFunction(() => [...document.querySelectorAll(".players .name")].map((e) => e.textContent).join() === "Alice,<b>Bob</b>");
   assert.equal(await host.locator(".players b").count(), 0, "player name was rendered as HTML");
   assert.equal(await alice.inputValue(".name"), "Alice");
-  assert.equal(await alice.textContent("#app header .title"), "Coin Clash", "the name must not be repeated in the header");
+  assert.equal(await alice.textContent("#app header .title"), "Kampong Clash", "the name must not be repeated in the header");
   await alice.screenshot({ path: `${SHOTS}/2-phone-lobby.png` });
   // portrait phone: the controller is covered by "turn your phone"; sideways it is not
   assert.equal(await alice.locator(".rotate").isVisible(), false, "rotate screen shown in landscape");

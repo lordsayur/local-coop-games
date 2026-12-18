@@ -20,8 +20,8 @@ exists.
   optional `lobby` and a `play`, each a big-screen `host()` view plus a phone `controller()`
   view (own layout). Add a game: new file in `games/`, add it to `games`; the home page lists it. Keep heavy
   big-screen code (three.js…) in a separate `<game>-host.ts` loaded with `lazyHost` (`games/lazy.ts`),
-  so phones, which only need the controller, do not download it (`coin-clash.ts` is the example, and
-  the only game so far). A game may declare `modes` (e.g. free for all / teams): the host shell shows the
+  so phones, which only need the controller, do not download it (`coin-clash.ts` is the example;
+  `kampong.ts` is the other game). A game may declare `modes` (e.g. free for all / teams): the host shell shows the
   picker while players gather and passes the pick to `host()` as `opts.mode`; `finish(results, title?)`
   takes an optional summary headline.
 - `apps/web/src/controls.ts` — controller kit. A game's `controller` is `controls({ sticks?, buttons? })`
@@ -47,13 +47,23 @@ exists.
   brand, "All games", "Join with phone", theme switch; a game puts its title in `.crumb` and Stop in `.slot`.
   Themes: `theme.ts` + CSS variables (`:root[data-theme="light"]`), dark default, saved as `lcg-theme`. Style: chunky
   "toy block" buttons (hard under-shadow) on a faceted low-poly backdrop. 3D games: smooth-shaded low poly with gradient
-  colour; Coin Clash's models come from Blender (see below), repeats are instanced, and the look recolours on the `themechange` event. Light it like a real scene: ACES tone
+  colour; Kampong Clash's models come from Blender (see below), repeats are instanced, and the look recolours on the `themechange` event. Light it like a real scene: ACES tone
   mapping, image-based light (RoomEnvironment), soft shadows, a little bloom. Vertex colours are sRGB: convert them.
 - Theme for every game (a game may override it): Brunei kampong, in the spirit of Upin & Ipin. Wooden stilt-style houses
   with tiled roofs, a garage, a balai (open hut), palms, warm lamps and fireflies at night.
-- Coin Clash (`games/coin-clash*.ts`): a Brunei kampong compound in 38x24. `coin-clash-map.ts` is the level as data plus pure maths
-  (platform blocks, roof volumes, props, `floorAt`, `hides`, coin spots); `coin-clash-art.ts` loads the Blender models (`public/models/*.glb`)
-  and builds the smooth terrain, shader water with foam, fence and plant scatter; `coin-clash-host.ts` renders and runs it (the models load
+- Coin Clash (`games/coin-clash*.ts`): towers and narrow beams built from the prototype kit (`src/kit`), 30x22. `coin-clash-map.ts` is the level
+  as data plus pure maths (`BLOCKS`, `SPOTS`, `solids(gate)`, `floorAt`, `walls`, `hides`); `coin-clash-host.ts` renders it on the kit `stage`
+  with kit `Particles` and `buddy` players. Tiers are one kit block (0.8; a jump rises 1.84). Each side: stairs, 0.8, 1.6, a 1.5 m gap up to
+  2.4, 3.2, then a beam (0.3 wide, you stand while your centre is within 0.2 of an edge) to the centre tower. The vault behind it is 6.4 m
+  away and its bridge only runs while someone stands on one of the two ground plates (plus 1 s): the teamwork piece. The lone 2.4 pillar in
+  front needs a long leap from the centre tower or a jump off a head (any player's head is a floor 1.7 up; you ride along). Coins: ground 1
+  (20, random), 0.8-2.4 tops 5, 3.2 tops, beams, pillar and vault 10 (tower coins come back after 12 s). Movement eases to the stick (fast on
+  the ground, slow in the air: a jump commits). Push lands only in front and never on a teammate; a hit knocks you back ~0.8 m, a miss lunges
+  you ~1.2 m, and both leave you off balance for a moment. A fall of 2.5 m or more dizzies you for 1.2 s. 120 s round (night at 60 s), ends at
+  0:00. Dev-only `window.__lcg` hooks drive the `Playthrough` story. Checks: `e2e/coin-map.mjs` (every coin reachable, vault needs the bridge).
+- Kampong Clash (`games/kampong*.ts`, id `kampong`): the first Coin Clash, kept whole for a game of its own (owner, 2026-12-18). A Brunei kampong compound in 38x24. `kampong-map.ts` is the level as data plus pure maths
+  (platform blocks, roof volumes, props, `floorAt`, `hides`, coin spots); `kampong-art.ts` loads the Blender models (`public/models/*.glb`)
+  and builds the smooth terrain, shader water with foam, fence and plant scatter; `kampong-host.ts` renders and runs it (the models load
   async, the round does not wait). Scale: 1 m, a person 1.8 m. The Rumah Melayu (8x7, floor 0.8 up on stilts, serambi in front) is a solid
   mass plus a walkable serambi; roofs are steep and NOT walkable (`ROOFS` only feeds `hides`, so a player under a roof still gets the
   outline). Tiers rise 0.8 (a jump rises 1.84): serambi, pondok (stall) deck, pickup bed 0.95 -> cab 1.7, boat, then stacks of real 0.8 m
@@ -72,7 +82,7 @@ exists.
   only on pieces thicker than 9 cm, smooth shading + weighted normals, a separate "glow" material that the host lights at night);
   `houses.py` (rumah, bangsal, pondok, Kampong Ayer houses, titi walkway), `props.py` (perahu, pickup, crate, tower, baskets, jars, fence,
   lamp post), `nature.py` (palm, banana, fern, hibiscus bush). Rule: render front, 3/4 and top views and look before exporting. Models and
-  the level data must agree: if a footprint or height changes, change `coin-clash-map.ts` and `e2e/map.mjs` too. The game draws foliage
+  the level data must agree: if a footprint or height changes, change `kampong-map.ts` and `e2e/map.mjs` too. The game draws foliage
   double sided (`atlasDS`); the atlas has no mipmaps (8 px bands would bleed). three 0.187 has no PCFSoftShadowMap (it falls back to PCF).
 - Routes are hash-based (`#/`, `#/host/<game>`, `#/play/<code>`, `#/join[/scan]`) so any
   static host works. `join.ts` is the phone's front door (name, in-page camera scan with
@@ -88,7 +98,7 @@ exists.
 - Checks (Playwright; header of each lists setup): `e2e/join.mjs` (join, move, drop),
   `e2e/session.mjs` (rejoin keeps seat, host reload keeps code and positions, new session),
   `e2e/flow.mjs` (names, ready, countdown, push, overlay, coin values, time limit, summary, play again; dev server only),
-  `e2e/map.mjs` (Coin Clash level data; no browser, Node 22.18+),
+  `e2e/map.mjs` (Kampong Clash level data) and `e2e/coin-map.mjs` (Coin Clash level data); no browser, Node 22.18+ (or `--experimental-strip-types`),
   `e2e/controls.mjs` (stick/button placement and input), `e2e/scan.mjs` (typing, saved name, fake-camera scan, scan again after a session, manifest,
   offline reload). Run from the repo root with `npm i --no-save playwright` done.
   Screenshots matter: layout bugs do not fail these, so look at `flow.mjs`'s output.
@@ -104,7 +114,7 @@ exists.
   Public URL: `https://coin-clash-storybook.lordsayur.fyi` (host `<game>-storybook.lordsayur.fyi`). The tunnel passes Storybook's server channel (`/storybook-server-channel`) through on purpose (owner's choice, 2026-12-17): it can write files in the project and has no auth, so the public URL is a write hole; keep the URL private and never bind Storybook to 0.0.0.0.
 - Prototype kit (`apps/web/src/kit/`, reusable by every game; replaces Blender for new work): soft-pastel, pillowy low-poly pieces (big bevels, round cylinders, smooth spheres) modelled in
   Sculta (MCP `eval`/`export`, which can only write under `tools/sculta/`; source `tools/sculta/kit.pipe`, 1 unit = 1 m, Z up, base on z=0).
-  `kit.glb` -> `loadKit().make(name)`, 17 pieces listed in `KIT` (`kit/index.ts`): pickups coin, gem; climbing block, pad, stairs, ramp, beam, bridge, tower;
+  `kit.glb` -> `loadKit().make(name)`, 17 pieces (plus `buddy.ts`, a procedural player figure with swingable arms and legs) listed in `KIT` (`kit/index.ts`): pickups coin, gem; climbing block, pad, stairs, ramp, beam, bridge, tower;
   props crate, barrel, fence, lantern (its "glow" material is emissive), flag (its "cloth" material is cream so a game can tint it), bush, tree, rock.
   Exports Y-up; the `Check` story asserts each piece's height and lowest point.
   `stage.ts` is the shared lit scene (ACES, image-based light, one soft-shadow sun that is also the moon, bloom; `night(on)`), `particles.ts`

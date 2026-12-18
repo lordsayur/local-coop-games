@@ -1,7 +1,7 @@
-// Checks the Coin Clash level data (no browser, no server): node apps/web/e2e/map.mjs
+// Checks the Kampong Clash level data (no browser, no server): node apps/web/e2e/map.mjs
 // Needs a Node that runs .ts directly (22.18+). Tiers must be climbable, coins reachable and unburied.
 import assert from "node:assert/strict";
-import { BLOCKS, HALF_D, HALF_W, PROP_SPEC, PROPS, coinSpots, floorAt, gapTo, hides } from "../src/games/coin-clash-map.ts";
+import { BLOCKS, HALF_D, HALF_W, PROP_SPEC, PROPS, coinSpots, floorAt, gapTo, hides } from "../src/games/kampong-map.ts";
 
 const gap = (a, b) => Math.hypot(Math.max(0, Math.abs(a.x - b.x) - (a.w + b.w) / 2), Math.max(0, Math.abs(a.z - b.z) - (a.d + b.d) / 2));
 const inside = (o, x, z, m = 0) => Math.abs(x - o.x) < o.w / 2 - m && Math.abs(z - o.z) < o.d / 2 - m;

@@ -6,6 +6,7 @@ import { lazyHost } from "./lazy";
 // (which only need the controller) never download it.
 const arena = lazyHost(() => import("./coin-clash-host").then((m) => m.arena));
 // stick on the left thumb, jump and push on the right (you push the way you face: where you last steered)
+// The round is built from the prototype kit (src/kit); the first, kampong version lives on as kampong.ts.
 const pad = controls({
   sticks: ["move"],
   buttons: [
@@ -17,7 +18,7 @@ const pad = controls({
 export const coinClash: Game = {
   id: "coin-clash",
   title: "Coin Clash",
-  blurb: "A kampong at sundown: two minutes from day to night, up to 8 players. Climb the roofs, cross the swinging bridges, push rivals off the edge, and grab the most points (ground 1, big roofs 5, narrow ones 10).",
+  blurb: "Climb the towers, cross the narrow beams, shove rivals off and grab the most points in two minutes, up to 8 players. Ground coins 1, low towers 5, tops, beams and the vault 10. The vault bridge only runs while someone holds a plate down.",
   modes: [
     { id: "ffa", label: "Free for all" },
     { id: "teams", label: "Teams" },

@@ -1,7 +1,8 @@
 /**
  * Ayam Rush level data and pure maths (no three.js, so `e2e/ayam-map.mjs` can run it in plain Node).
  * Top view: x to the right, z toward the camera. A road runs along z in the middle; neighbours live either side:
- * team 0 (west) and team 1 (east), four a side. The east side is the west side turned half way round, so the game is fair.
+ * team 0 (west) and team 1 (east), four a side. The east side is the west side turned half way round, so the game is fair:
+ * the props, the random ground (`makeField`) and where the chickens start (`henSpawns`) all are.
  * The field is the whole screen: the camera frames exactly this rectangle.
  */
 export const HALF_W = 22;
@@ -157,30 +158,59 @@ export const rng = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
+/** Rocks this big or bigger trip you; smaller ones are only pebbles to look at. */
+export const BOULDER = 0.45;
+
+/** Is (x, z) a fair place for something random on the west side: off the road, clear of solids, coops and the spawn rows? */
+const yard = (x: number, z: number, r: number, m: number) =>
+  x < -(ROAD + r + 0.3) && x > -(HALF_W - 0.4 - r) && Math.abs(z) < HALF_D - 0.4 - r && clear(x, z, m) && inPen(x, z, 1.8 + r) < 0 &&
+  !(x < -5.5 && x > -9.5 && z > -1 && z < 6);
+
+/** The random ground of one round. Only the west half is random: the east half is it turned round, so both teams get the same ground. */
 export function makeField(seed: number): Field {
   const rnd = rng(seed);
-  const all: Patch[] = [];
-  let n = 0;
+  const west: Patch[] = [];
   const spot = (r: number, gap: number) => {
     for (let i = 0; i < 2000; i++) {
-      const x = (rnd() * 2 - 1) * (HALF_W - 0.4 - r);
+      const x = -(ROAD + 0.3 + r + rnd() * (HALF_W - ROAD - 0.7 - 2 * r));
       const z = (rnd() * 2 - 1) * (HALF_D - 0.4 - r);
-      // off the road, clear of solids, away from the coops and the spawn rows, and not on another patch
-      if (Math.abs(x) < ROAD + r + 0.3 || !clear(x, z, r * 0.6 + 0.3) || inPen(x, z, 1.8 + r) >= 0) continue;
-      if (Math.abs(x) > 5.5 && Math.abs(x) < 9.5 && (x < 0 ? z : -z) > -1 && (x < 0 ? z : -z) < 6) continue;
-      if (all.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r + gap)) continue;
+      if (!yard(x, z, r, r * 0.6 + 0.3) || west.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r + gap)) continue;
       const p = { x, z, r };
-      all.push(p);
-      return p;
+      west.push(p);
+      return [p];
     }
-    return undefined;
+    return [];
   };
-  const make = (n: number, size: () => number, gap: number) => Array.from({ length: n }, () => spot(size(), gap)).filter((p): p is Patch => !!p);
-  return {
-    spots: make(9, () => 1 + rnd() * 0.8, 0.4).map((p) => ({ ...p, water: 0, mud: 0, wait: rnd() * 8 })),
-    rocks: make(14, () => (n++ < 4 ? 0.5 + rnd() * 0.3 : n === 6 ? 0.2 : 0.18 + Math.pow(rnd(), 1.6) * 0.27), 0.2).map((p) => ({ ...p, tilt: rnd() * 6.28 })), // four boulders, the rest small
-  };
+  const make = (n: number, size: (i: number) => number, gap: number) => Array.from({ length: n }, (_, i) => spot(size(i), gap)).flat();
+  const spots = make(4, () => 1 + rnd() * 0.8, 0.4).map((p) => ({ ...p, water: 0, mud: 0, wait: rnd() * 8 }));
+  const rocks = make(7, (i) => (i < 2 ? 0.5 + rnd() * 0.3 : 0.18 + Math.pow(rnd(), 1.6) * 0.2), 0.2).map((p) => ({ ...p, tilt: rnd() * 6.28 })); // two boulders a side, the rest pebbles
+  return { spots: [...spots, ...spots.map(turn)], rocks: [...rocks, ...rocks.map(turn)] };
 }
+
+/** Where the chickens start: seven in the west yards, the same seven turned round in the east, and one in the middle of the road. */
+export function henSpawns(seed: number): { x: number; z: number }[] {
+  const rnd = rng(seed ^ 0x5eed);
+  const west: { x: number; z: number }[] = [];
+  for (let i = 0; west.length < 7 && i < 4000; i++) {
+    const x = -(3.2 + rnd() * (HALF_W - 5.2));
+    const z = (rnd() * 2 - 1) * (HALF_D - 1.5);
+    if (!yard(x, z, 0.3, 0.8) || Math.hypot(x + 7.5, z - Math.min(4.5, Math.max(0.3, z))) < 3.5 || west.some((h) => Math.hypot(h.x - x, h.z - z) < 2.2)) continue;
+    west.push({ x, z });
+  }
+  return [...west, ...west.map(turn), { x: 0, z: 0 }]; // between the two lanes: cars never touch x = 0
+}
+
+/** Where the i-th chicken in a coop roosts: a 4 x 5 grid, 0.55 m apart, so you can count a coop at a glance. */
+export function penSlot(team: number, i: number) {
+  const p = PENS[team];
+  const r = penRect(team);
+  const cx = (r.x0 + r.x1) / 2;
+  const s = p.s;
+  return { x: cx + s * ((i % 4) - 1.5) * 0.55, z: p.z + s * ((Math.floor(i / 4) % 5) - 2) * 0.55 };
+}
+
+/** The chance a chicken hops out of the way of a dive that starts `d` m away: none up close, at most 0.6 from far off. */
+export const dodgeChance = (d: number) => 0.6 * Math.min(1, Math.max(0, (d - 1.6) / 1.6));
 
 /** The weather, one step: while it rains each spot fills (after its own short wait); when it stops, the water soaks away and leaves as much mud. */
 export function soak(f: Field, raining: boolean, dt: number) {
@@ -192,7 +222,7 @@ export function soak(f: Field, raining: boolean, dt: number) {
       const d = Math.min(s.water, dt / 5);
       s.water -= d;
       s.mud = Math.min(1, s.mud + d * 1.1);
-      if (s.water <= 0) s.wait = (s.x * 7.13 + s.z * 3.7 + 100) % 8; // the next shower fills them in a new order
+      if (s.water <= 0) s.wait = (Math.abs(s.x) * 7.13 + Math.abs(s.z) * 3.7) % 8; // the next shower fills them in a new order
     }
   }
 }
@@ -205,8 +235,8 @@ export function grip(f: Field, x: number, z: number): { k: number; kind: "dry" |
   return { k: 1, kind: "dry" };
 }
 
-/** The rock (if any) you are touching at (x, z): rocks are low and round, so close to the middle counts. */
-export const rockAt = (f: Field, x: number, z: number, r = RADIUS * 0.6) => f.rocks.find((o) => Math.hypot(o.x - x, o.z - z) < o.r + r);
+/** The boulder (if any) you are touching at (x, z): low and round, so close to the middle counts. Pebbles never trip you. */
+export const rockAt = (f: Field, x: number, z: number, r = RADIUS * 0.6) => f.rocks.find((o) => o.r >= BOULDER && Math.hypot(o.x - x, o.z - z) < o.r + r);
 
 /** Is a car in `lane` at car-centre `cz` running over a circle at (x, z)? */
 export const carHits = (lane: number, cz: number, x: number, z: number, r: number) =>

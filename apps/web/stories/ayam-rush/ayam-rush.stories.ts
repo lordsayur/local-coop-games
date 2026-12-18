@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { expect, waitFor } from "storybook/test";
-import { PENS, clear } from "../../src/games/ayam-map";
+import { BOULDER, PENS, clear } from "../../src/games/ayam-map";
 import { ayamRush } from "../../src/games/ayam-rush";
 import { scene, sceneOf, type SceneOptions } from "../harness";
 
@@ -147,8 +147,8 @@ export const Playthrough: Story = {
       await until(() => expect(lcg().state(B)).toBe("walk"), { timeout: SLOW * 2 });
     });
 
-    await step("run into a rock: you fall, and drop what you carry", async () => {
-      const rocks = lcg().field().rocks;
+    await step("run into a boulder: you fall, and drop what you carry", async () => {
+      const rocks = lcg().field().rocks.filter((o) => o.r >= BOULDER); // pebbles do not trip
       const r = rocks.find((o) => [2.4, 1.6, 0.8].every((d) => clear(o.x - d, o.z, 0.45))) ?? rocks[0]; // one with a clear run-up from the west
       lcg().teleport(A, r.x - 2.4, r.z);
       lcg().give(A, 2);

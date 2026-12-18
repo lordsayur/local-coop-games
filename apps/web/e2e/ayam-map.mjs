@@ -3,7 +3,7 @@
 // roomy, nothing solid sits on the road, a random field never blocks a gate or buries the spawn rows, and rain makes
 // puddles that dry into mud.
 import assert from "node:assert/strict";
-import { BOXES, CAR, DISCS, GATE, HALF_D, HALF_W, HOUSE_AT, LANES, PENS, PEN_D, PEN_W, ROAD, carHits, clear, grip, inPen, makeField, penRect, rockAt, soak, spawn, walls } from "../src/games/ayam-map.ts";
+import { BOULDER, BOXES, CAR, DISCS, GATE, HALF_D, HALF_W, HOUSE_AT, LANES, PENS, PEN_D, PEN_W, ROAD, carHits, clear, grip, inPen, dodgeChance, henSpawns, makeField, penRect, penSlot, rockAt, soak, spawn, walls } from "../src/games/ayam-map.ts";
 
 // fair: every box and disc has a twin turned half way round the centre
 const near = (a, b) => Math.abs(a.x + b.x) < 1e-9 && Math.abs(a.z + b.z) < 1e-9;
@@ -52,8 +52,19 @@ for (let seed = 1; seed <= 300; seed++) {
     assert.equal(inPen(q.x, q.z, q.r), -1, `seed ${seed}: in a coop`);
     assert.ok(Math.abs(q.x) + q.r < HALF_W && Math.abs(q.z) + q.r < HALF_D, `seed ${seed}: off the field`);
   }
-  assert.ok(f.rocks.some((r) => r.r < 0.3) && f.rocks.some((r) => r.r > 0.5), `seed ${seed}: want small and big rocks`);
-  assert.ok(rockAt(f, f.rocks[0].x, f.rocks[0].z));
+  assert.ok(f.rocks.some((r) => r.r < 0.3) && f.rocks.filter((r) => r.r >= BOULDER).length === 4, `seed ${seed}: want pebbles and four boulders`);
+  // fair: the random ground and the chickens are the same on both sides, turned round
+  for (const k of ["spots", "rocks"]) for (const q of f[k]) assert.ok(f[k].some((o) => near(q, o) && o.r === q.r), `seed ${seed}: a ${k} has no twin`);
+  assert.ok(f.spots.every((q) => f.spots.some((o) => near(q, o) && o.wait === q.wait)), `seed ${seed}: puddles fill in a different order`);
+  const hs = henSpawns(seed);
+  assert.equal(hs.length, 15, `seed ${seed}: want 15 chickens`);
+  for (const h of hs) assert.ok(hs.some((o) => near(h, o)), `seed ${seed}: a chicken has no twin`);
+  for (const h of hs.slice(0, 14)) assert.ok(Math.abs(h.x) > 3 && clear(h.x, h.z, 0.8) && inPen(h.x, h.z) < 0, `seed ${seed}: a chicken starts in a bad spot`);
+  assert.ok(!carHits(0, 0, hs[14].x, 0, 0.1) && !carHits(1, 0, hs[14].x, 0, 0.1), "the middle chicken starts between the lanes");
+  // only boulders trip
+  const big = f.rocks.find((r) => r.r >= BOULDER);
+  const small = f.rocks.find((r) => r.r < BOULDER);
+  assert.ok(rockAt(f, big.x, big.z) && !rockAt(f, small.x, small.z), `seed ${seed}: pebbles must not trip`);
   const s = f.spots[0];
   assert.equal(grip(f, s.x, s.z).kind, "dry", "the ground starts dry");
   for (let t = 0; t < 20; t += 0.1) soak(f, true, 0.1); // a 20 s shower fills every spot
@@ -65,4 +76,17 @@ for (let seed = 1; seed <= 300; seed++) {
   assert.ok(grip(f, s.x, s.z).k < 0.72);
   assert.equal(grip(f, 0, 0).kind, "dry");
 }
-console.log("ok: fair street, open road, reachable coops, 300 random fields, rain then mud");
+// coops: twenty roosts each, inside the coop, clear of each other and the hutch, the same on both sides
+for (const t of [0, 1]) for (let i = 0; i < 20; i++) {
+  const q = penSlot(t, i);
+  assert.equal(inPen(q.x, q.z), t, `roost ${t}/${i} is outside the coop`);
+  assert.ok(clear(q.x, q.z, 0.15), `roost ${t}/${i} is in the hutch or a fence`);
+  for (let j = 0; j < i; j++) assert.ok(Math.hypot(penSlot(t, j).x - q.x, penSlot(t, j).z - q.z) > 0.5, "roosts overlap");
+  assert.ok(near(q, penSlot(1 - t, i)), "roosts are not mirrored");
+}
+// a dive from close up is never dodged; from far it is, at most 0.6
+assert.equal(dodgeChance(0), 0);
+assert.equal(dodgeChance(1.6), 0);
+for (let d = 1.6; d < 6; d += 0.1) assert.ok(dodgeChance(d + 0.1) >= dodgeChance(d) && dodgeChance(d) <= 0.6);
+assert.equal(dodgeChance(10), 0.6);
+console.log("ok: fair street, fair ground and chickens, roosts, dodges, open road, reachable coops, 300 random fields, rain then mud");

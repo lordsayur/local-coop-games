@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clay, tone } from "../kit";
-import { BOXES, CAR, GATE, HALF_D, PEN_D, PEN_W, PENS, ROAD, type Field } from "./ayam-map";
+import { BOULDER, BOXES, CAR, GATE, HALF_D, PEN_D, PEN_W, PENS, ROAD, type Field } from "./ayam-map";
 
 /** Models for Ayam Rush, built from boxes and spheres in the kit's clay look (the kit has no house, car or chicken). */
 
@@ -304,6 +304,7 @@ export function patches(scene: THREE.Scene, f: Field) {
   const water = new THREE.MeshPhysicalMaterial({ color: 0x6fb6e0, roughness: 0.04, metalness: 0, clearcoat: 1, transparent: true, opacity: 0.82 });
   const mud = clay(0x6b4a33, { roughness: 0.5, bump: 0.12, sheen: 0.2 });
   const stone = clay(tone(0xb8b2a8), { roughness: 0.9, bump: 0.06, flatShading: true });
+  const rimMat = new THREE.MeshBasicMaterial({ color: tone(0xfff3df), transparent: true, opacity: 0.55, depthWrite: false });
   const flat = (p: { x: number; z: number }, m: THREE.Material, y: number, i: number) => {
     const o = new THREE.Mesh(new THREE.CircleGeometry(1, 28), m);
     o.rotation.x = -Math.PI / 2;
@@ -322,6 +323,11 @@ export function patches(scene: THREE.Scene, f: Field) {
     o.rotation.set(0.2, p.tilt, 0.1);
     o.castShadow = o.receiveShadow = true;
     scene.add(o);
+    if (p.r < BOULDER) return;
+    const rim = new THREE.Mesh(new THREE.RingGeometry(p.r * 1.05, p.r * 1.3, 24), rimMat); // a pale rim marks the ones that trip you
+    rim.rotation.x = -Math.PI / 2;
+    rim.position.set(p.x, 0.03, p.z);
+    scene.add(rim);
   });
   return {
     update() {

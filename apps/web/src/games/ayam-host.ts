@@ -7,7 +7,7 @@ import { stage } from "../kit/stage";
 import type { Player, Room } from "../net";
 import { TEAM_COLORS, TEAM_NAMES, balai, base, car as makeCar, chicken, coop, house, patches, shirt, type Hen as HenModel } from "./ayam-art";
 import {
-  BALAI, CAR, DISCS, HALF_D, HALF_W, HEN_R, HOUSE_AT, HOUSE_SCALE, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, clear, grip, inPen, makeField, penRect, rockAt, soak, spawn, walls,
+  BALAI, CAR, DISCS, HALF_D, HALF_W, HEN_R, HOUSE_AT, HOUSE_SCALE, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, grip, henSpawns, inPen, makeField, penRect, rockAt, soak, spawn, walls,
   type Disc, type Rock,
 } from "./ayam-map";
 import type { Cleanup, Finish, Options } from "./index";
@@ -24,7 +24,6 @@ const PRONE_MISS = 0.95;
 const PRONE_HIT = 0.35;
 const FLEE = 3.6;
 const ROUND = 150;
-const CHICKENS = 15; // odd, so a finished round has a winner; four a side
 const TILT = 0.62;
 const FOV = 30; // a long lens: the far side of the street is nearly as wide as the near side, so the field fills the screen
 /** Showers in a round, [start, end] in seconds: puddles fill while it rains and turn to mud when it stops. */
@@ -49,7 +48,7 @@ interface Avatar {
   air: boolean;
   state: Mode;
   st: number; // seconds left in prone / down
-  want: boolean; // the button, latched until a frame uses it
+  want: number; // seconds a button press stays latched, waiting for a moment you can act
   hold?: Chick;
   team: number;
   catches: number;
@@ -81,10 +80,12 @@ interface Chick {
   team: number;
   release: number; // lobby only: when a chicken in the coop is let out again
   peck: number;
+  scared: boolean; // running from someone (a fresh scare reacts quickly)
   by?: Avatar; // who threw it: they get the credit if it lands in a coop
 }
 interface Car {
   g: THREE.Group;
+  color: number;
   lane: number;
   dir: number;
   z: number;
@@ -122,7 +123,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   const st = stage(root);
   const { scene, camera } = st;
   const fx = new Particles(scene);
-  const field = makeField((Math.random() * 1e9) | 0);
+  const seed = (Math.random() * 1e9) | 0;
+  const field = makeField(seed);
   let gone = false;
   let over = false;
 
@@ -203,9 +205,13 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   // --- effects: rings, floating words, shake ---
   const v3 = new THREE.Vector3();
   const burst = (x: number, y: number, z: number, color: number, o: Parameters<Particles["burst"]>[2]) => fx.burst(v3.set(x, y, z), tone(color), o);
-  const rings: { m: THREE.Mesh; age: number; max: number; r: number }[] = [];
+  type Ring = { m: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; age: number; max: number; r: number };
+  const rings: Ring[] = [];
+  const spare: Ring["m"][] = []; // rings come and go all the time (rain ripples): reuse them
+  const ringGeo = new THREE.RingGeometry(0.8, 1, 32);
   const ring = (x: number, y: number, z: number, color: number, r: number) => {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: tone(color), transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    const m = spare.pop() ?? new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    m.material.color.copy(tone(color));
     m.rotation.x = -Math.PI / 2;
     m.position.set(x, y + 0.08, z);
     scene.add(m);
@@ -222,6 +228,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     root.append(el);
   };
   const FEATHER = [0xfff3df, 0xc58a55, 0xf2d9a4];
+  const CAR_COLORS = [0xe0505a, 0x5f9be0, 0xf0c04a, 0x5fd6a4, 0xc9b6f2, 0xfff3df, 0xf0a73a];
 
   // --- players ---
   type Saved = Record<string, [number, number]>;
@@ -244,14 +251,14 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     r.position.z = 0.01;
     shadow.add(r);
     scene.add(g, shadow);
-    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: false, team, catches: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0 });
+    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, team, catches: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0 });
   };
   for (const p of room.players.values()) add(p);
   room.onJoin = add;
   room.onInput = (p, d) => {
     const a = avatars.get(p.id);
     const s = d as InputState | null;
-    if (a && s?.pounce === true) a.want = true; // latched: press and release can arrive within one frame
+    if (a && s?.pounce === true) a.want = 0.15; // latched: press and release can arrive within one frame, or just before you can act
     const stick = s?.move; // null = phone dropped: stand still
     const v = (typeof stick === "object" ? stick : { x: 0, y: 0 }) as { x?: number; y?: number };
     if (!a || typeof v.x !== "number" || typeof v.y !== "number") return;
@@ -269,18 +276,11 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     m.root.scale.setScalar(1.6); // a toy-sized chicken: easy to see from the big screen
     m.root.traverse((o) => o instanceof THREE.Mesh && (o.castShadow = true));
     scene.add(m.root);
-    const h: Chick = { m, x, z, y: 0, vy: 0, kx: 0, kz: 0, dir: Math.random() * 6.28, think: Math.random(), idle: false, side: Math.random() < 0.5 ? 1 : -1, blocked: 0, hop: 0, stun: 0, state: "loose", team: -1, release: 0, peck: 0 };
+    const h: Chick = { m, x, z, y: 0, vy: 0, kx: 0, kz: 0, dir: Math.random() * 6.28, think: Math.random(), idle: false, side: Math.random() < 0.5 ? 1 : -1, blocked: 0, hop: 0, stun: 0, state: "loose", team: -1, release: 0, peck: 0, scared: false };
     hens.push(h);
     return h;
   };
-  for (let n = 0, tries = 0; n < CHICKENS && tries < 3000; tries++) {
-    const x = (Math.random() * 2 - 1) * (HALF_W - 2);
-    const z = (Math.random() * 2 - 1) * (HALF_D - 1.5);
-    if (Math.abs(x) < 3.2 || !clear(x, z, 0.8) || inPen(x, z, 1.5) >= 0) continue; // start in the yards, not on the road
-    if (hens.some((h) => Math.hypot(h.x - x, h.z - z) < 2.2) || [...avatars.values()].some((a) => Math.hypot(a.mesh.position.x - x, a.mesh.position.z - z) < 3.5)) continue;
-    addHen(x, z);
-    n++;
-  }
+  for (const p of henSpawns(seed)) addHen(p.x, p.z); // seven a side, the same spots turned round, and one in the middle of the road
   const loose = () => hens.filter((h) => h.state !== "pen").length;
   const teamScore = [0, 0];
 
@@ -296,12 +296,14 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     scene.add(m);
     warns.push({ lane, t: 1.1, m });
   };
+  const parked = new Map<number, THREE.Group[]>(); // cars that left the street, by colour, to drive again (no new meshes every few seconds)
   const spawnCar = (lane: number, z?: number) => {
     const dir = lane === 0 ? 1 : -1;
-    const g = makeCar(pick([0xe0505a, 0x5f9be0, 0xf0c04a, 0x5fd6a4, 0xc9b6f2, 0xfff3df, 0xf0a73a]));
+    const color = pick(CAR_COLORS);
+    const g = parked.get(color)?.pop() ?? makeCar(color);
     g.rotation.y = dir > 0 ? 0 : Math.PI;
     scene.add(g);
-    cars.push({ g, lane, dir, z: z ?? -dir * (HALF_D + 3.2), v: 7 + Math.random() * 4 });
+    cars.push({ g, color, lane, dir, z: z ?? -dir * (HALF_D + 3.2), v: 7 + Math.random() * 4 });
     if (z === undefined) pop(LANES[lane], 1.8, -dir * (HALF_D - 1), "BEEP!", "#ffd661");
   };
   const nuts: Nut[] = [];
@@ -352,8 +354,10 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       return r;
     };
     const rows: HTMLElement[] = [];
+    const sizes = [0, 0];
+    for (const a of avatars.values()) sizes[a.team]++;
     TEAM_NAMES.forEach((n, t) => {
-      rows.push(row(hex(tone(TEAM_COLORS[t]).getHex()), `Team ${n}`, teamScore[t], "team"));
+      rows.push(row(hex(tone(TEAM_COLORS[t]).getHex()), `Team ${n}${sizes[t] < sizes[1 - t] ? " · Underdog" : ""}`, teamScore[t], "team"));
     });
     const left = document.createElement("small");
     left.textContent = `Chickens loose: ${loose()}`;
@@ -629,9 +633,13 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     room.saveState({ pos: saved });
   };
   let secs = -1;
+  let calls = 0;
   let nutT = 0;
+  st.renderer.info.autoReset = false; // count the whole frame (the effect passes render several times)
   st.onFrame((dt, t) => {
     const now = performance.now();
+    calls = st.renderer.info.render.calls;
+    st.renderer.info.reset();
     if (finish && !over) {
       const el = Math.min(ROUND, (now - t0) / 1000);
       const left = Math.ceil(ROUND - el);
@@ -704,6 +712,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       c.g.scale.setScalar(0.2 + 0.8 * edge);
       if (edge <= 0 && Math.abs(c.z) > HALF_D + 3) {
         scene.remove(c.g);
+        parked.set(c.color, [...(parked.get(c.color) ?? []), c.g]);
         cars.splice(i, 1);
         continue;
       }
@@ -791,13 +800,16 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     for (const a of avatars.values()) {
       a.hurt = Math.max(0, a.hurt - dt);
       a.punch = Math.max(0, a.punch - dt);
-      if (a.want && !over && a.state === "walk" && !a.air) a.hold ? throwHen(a) : dive(a);
-      a.want = false;
+      if (a.want > 0 && !over && a.state === "walk" && !a.air) (a.want = 0), a.hold ? throwHen(a) : dive(a);
+      a.want = Math.max(0, a.want - dt);
       if ((a.state === "prone" || a.state === "down") && !a.air) {
         a.st -= dt;
         if (a.st <= 0) a.state = "walk";
       }
     }
+    const sizes = [0, 0];
+    for (const a of avatars.values()) sizes[a.team]++;
+    const under = [sizes[0] < sizes[1], sizes[1] < sizes[0]]; // the smaller team carries at full speed
     const steps = Math.ceil(dt / 0.02);
     const h = dt / steps;
     for (let s = 0; s < steps; s++) {
@@ -806,7 +818,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         const g = grip(field, p.x, p.z);
         if (a.state === "walk") {
           const e = Math.min(1, GRIP * (g.kind === "mud" ? 0.4 : g.kind === "puddle" ? 0.7 : 1) * h);
-          const top = SPEED * g.k * (a.hold ? CARRY : 1) * (over ? 0 : 1);
+          const top = SPEED * g.k * (a.hold && !under[a.team] ? CARRY : 1) * (over ? 0 : 1);
           a.vx += (a.ix * top - a.vx) * e;
           a.vz += (a.iz * top - a.vz) * e;
         } else if (a.state === "prone") {
@@ -904,11 +916,10 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       r.age += dt;
       const u = r.age / r.max;
       r.m.scale.setScalar(0.3 + u * r.r);
-      (r.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - u);
+      r.m.material.opacity = Math.max(0, 1 - u);
       if (u >= 1) {
         scene.remove(r.m);
-        r.m.geometry.dispose();
-        (r.m.material as THREE.Material).dispose();
+        spare.push(r.m);
         rings.splice(i, 1);
       }
     }
@@ -978,6 +989,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         const R = diving ? 4.2 : 3.0;
         const g = grip(field, c.x, c.z);
         if (near && nd < R) {
+          if (!c.scared) c.think = Math.min(c.think, 0.16 + Math.random() * 0.1); // a fresh scare: forget the old stroll
+          c.scared = true;
           c.think -= h;
           if (c.think <= 0) {
             c.think = 0.16 + Math.random() * 0.1; // it reacts a little late: that is what makes it catchable
@@ -994,6 +1007,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
             c.kz = Math.cos(a) * 4.5;
           }
         } else {
+          c.scared = false;
           c.think -= h;
           if (c.think <= 0) {
             c.think = 1 + Math.random() * 2;
@@ -1051,7 +1065,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       state: (id: string) => at(id)?.state,
       team: (id: string) => at(id)?.team,
       holding: (id: string) => !!at(id)?.hold,
-      pounce: (id: string) => (at(id).want = true),
+      pounce: (id: string) => (at(id).want = 0.15),
       catches: (id: string) => at(id)?.catches,
       teleport: (id: string, x: number, z: number) => {
         const a = at(id);
@@ -1081,6 +1095,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       },
       nuts: () => nuts.map((n) => ({ x: n.x, z: n.z, y: n.y, landed: n.landed })),
       warp: (sec: number) => (t0 -= sec * 1000),
+      calls: () => calls,
+      mem: () => ({ ...st.renderer.info.memory }),
     };
   }
 

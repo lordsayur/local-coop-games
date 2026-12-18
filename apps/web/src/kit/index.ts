@@ -3,7 +3,14 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import url from "./kit.glb?url";
 
 /** The prototype object kit: pastel low-poly pieces modelled in Sculta (`tools/sculta/kit.pipe`), 1 unit = 1 m, each standing on y = 0 at the origin. */
-export const KIT = ["crate", "block", "tower", "bridge", "tree", "rock", "coin"] as const;
+export const KIT = [
+  // pickups (they float: the coin 9 cm up, the gem 20 cm)
+  "coin", "gem",
+  // things to climb and cross
+  "block", "pad", "stairs", "ramp", "beam", "bridge", "tower",
+  // props and scenery ("cloth" materials are cream, for a game to tint: team flags)
+  "crate", "barrel", "fence", "lantern", "flag", "bush", "tree", "rock",
+] as const;
 export type KitName = (typeof KIT)[number];
 
 let loading: Promise<THREE.Object3D> | undefined;

@@ -102,10 +102,12 @@ exists.
   test and shows in the Interactions panel. A new game gets: a `stories/<game>/` folder, a `storybook:<game>` script, its own port
   and tunnel host. `e2e/stories.mjs` runs every story headless and screenshots it (`SB=http://127.0.0.1:6006 node apps/web/e2e/stories.mjs [id]`).
   Public URL: `https://coin-clash-storybook.lordsayur.fyi` (host `<game>-storybook.lordsayur.fyi`). The tunnel passes Storybook's server channel (`/storybook-server-channel`) through on purpose (owner's choice, 2026-12-17): it can write files in the project and has no auth, so the public URL is a write hole; keep the URL private and never bind Storybook to 0.0.0.0.
-- Prototype kit (`apps/web/src/kit/`, reusable by every game; replaces Blender for new work): candy-pastel, pillowy low-poly pieces (big bevels, round cylinders, smooth spheres) modelled in
+- Prototype kit (`apps/web/src/kit/`, reusable by every game; replaces Blender for new work): soft-pastel, pillowy low-poly pieces (big bevels, round cylinders, smooth spheres) modelled in
   Sculta (MCP `eval`/`export`, which can only write under `tools/sculta/`; source `tools/sculta/kit.pipe`, 1 unit = 1 m, Z up, base on z=0).
-  `kit.glb` -> `loadKit().make("crate"|"block"|"tower"|"bridge"|"tree"|"rock"|"coin")` (exports Y-up; checked by the `Check` story).
-  `stage.ts` is the shared lit scene (Khronos neutral tone mapping, not ACES, which greys out candy colours; image-based light, one soft-shadow sun that is also the moon, bloom; `night(on)`), `particles.ts`
+  `kit.glb` -> `loadKit().make(name)`, 17 pieces listed in `KIT` (`kit/index.ts`): pickups coin, gem; climbing block, pad, stairs, ramp, beam, bridge, tower;
+  props crate, barrel, fence, lantern (its "glow" material is emissive), flag (its "cloth" material is cream so a game can tint it), bush, tree, rock.
+  Exports Y-up; the `Check` story asserts each piece's height and lowest point.
+  `stage.ts` is the shared lit scene (ACES, image-based light, one soft-shadow sun that is also the moon, bloom; `night(on)`), `particles.ts`
   the shared effects (`new Particles(scene).burst(at, colour, { n, speed, up, life })`, call `update(dt)`). Stories: `stories/shared/` (in every
   game's Storybook, "Kit/Prototype objects": Day, Night, Check). Add a piece: model it in `kit.pipe`, export the scene to `kit.glb`, add its name to `KIT`.
 - Add shared code later as `packages/*` and register it in the root

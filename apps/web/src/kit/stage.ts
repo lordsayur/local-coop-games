@@ -17,8 +17,8 @@ export interface Stage {
 }
 
 // sky = [top, horizon]: the fog is the horizon colour, so the ground melts into the sky instead of ending in a line
-const DAY = { sky: [0x4fb0ff, 0xffd3ec], sun: 0xfff0e0, sunI: 1.15, hemiI: 0.3, ground: 0xfff3dc, bloom: 0.08, env: 0.3 };
-const NIGHT = { sky: [0x160f4a, 0x7a4fb0], sun: 0xb4b8ff, sunI: 0.9, hemiI: 0.35, ground: 0x5a5a98, bloom: 0.45, env: 0.25 };
+const DAY = { sky: [0x6fb8ee, 0xffe9cf], sun: 0xffe2b8, sunI: 1.3, hemiI: 0.3, ground: 0xdcc9a2, bloom: 0.06, env: 0.3 };
+const NIGHT = { sky: [0x0c1230, 0x3a4a80], sun: 0x9fb4ff, sunI: 0.9, hemiI: 0.35, ground: 0x4a5a78, bloom: 0.45, env: 0.25 };
 
 /** A tall 2-pixel gradient used as the sky. */
 const gradient = (top: number, bottom: number) => {
@@ -36,22 +36,21 @@ const gradient = (top: number, bottom: number) => {
 };
 
 /**
- * A lit stage for kit pieces and for any game's prototype: neutral tone mapping, image-based light, one
+ * A lit stage for kit pieces and for any game's prototype: ACES tone mapping, image-based light, one
  * soft-shadow sun that doubles as the moon, a pastel ground, and a little bloom. Sized by `root`.
  */
 export function stage(root: HTMLElement, o: { night?: boolean } = {}): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  // Khronos neutral, not ACES: ACES greys out saturated candy colours
-  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   root.append(renderer.domElement);
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xffd9ec);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0xcfe8c8);
   const sun = new THREE.DirectionalLight();
   sun.position.set(-8, 14, 10);
   sun.castShadow = true;

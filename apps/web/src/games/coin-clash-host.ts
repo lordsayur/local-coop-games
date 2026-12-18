@@ -6,6 +6,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import type { InputState } from "../controls";
 import type { Player, Room } from "../net";
+import { pastel } from "../kit";
 import { theme } from "../theme";
 import { coin, glow, hash, kampong, kid, type Kid, prop, type World } from "./coin-clash-art";
 import { BLOCKS, HALF_D, HALF_W, PROP_SPEC, PROPS, type PropKind, RADIUS, coinSpots, floorAt, gapTo, hides } from "./coin-clash-map";
@@ -37,9 +38,10 @@ const PALETTE = {
 const NIGHT_SKY = 0x0a0f2c;
 const DUSK = 0xff8a4c;
 const COINS: Record<number, { color: number; glow: number; size: number }> = {
-  1: { color: 0xffc83a, glow: 0x5a3c00, size: 1 },
-  5: { color: 0x37d98a, glow: 0x0a4a2a, size: 1.3 },
-  10: { color: 0xff3b5f, glow: 0x6a0a1e, size: 1.65 },
+  // the kit's pastel palette, but still told apart at a glance: gold 1, green 5, red 10
+  1: { color: pastel(0xffc83a).getHex(), glow: 0x5a3c00, size: 1 },
+  5: { color: pastel(0x37d98a).getHex(), glow: 0x0a4a2a, size: 1.3 },
+  10: { color: pastel(0xff3b5f).getHex(), glow: 0x6a0a1e, size: 1.65 },
 };
 
 interface Avatar {
@@ -203,7 +205,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     world?.setDay(day);
     nightF = 1 - day;
     const dusk = Math.max(0, 1 - Math.abs(sS) / 0.35);
-    sky.setHex(NIGHT_SKY).lerp(tmp.setHex(P.sky), day).lerp(tmp.setHex(DUSK), dusk * 0.55);
+    sky.setHex(NIGHT_SKY).lerp(tmp.copy(pastel(P.sky)), day).lerp(tmp.copy(pastel(DUSK)), dusk * 0.55); // the night stays dark
     (scene.background as THREE.Color).copy(sky);
     (scene.fog as THREE.Fog).color.copy(sky);
     hemi.color.setHex(0x5a6cb8).lerp(tmp.setHex(P.hemiSky), day);

@@ -15,6 +15,17 @@ export type KitName = (typeof KIT)[number];
 
 let loading: Promise<THREE.Object3D> | undefined;
 
+const hsl = { h: 0, s: 0, l: 0 };
+/**
+ * Any colour moved into the kit's soft-pastel family: same hue, softer, lifted toward light. Works in sRGB,
+ * like every hex colour in the code. Lets older art (Coin Clash's models, terrain, water) share the kit's palette.
+ */
+export function pastel(c: THREE.ColorRepresentation): THREE.Color {
+  const o = new THREE.Color(c);
+  o.getHSL(hsl, THREE.SRGBColorSpace);
+  return o.setHSL(hsl.h, hsl.s * 0.8, 0.5 + hsl.l * 0.45, THREE.SRGBColorSpace);
+}
+
 /** Load the kit once; `make(name)` returns a fresh copy (geometry and materials are shared, so recolour with `.clone()`d materials). */
 export async function loadKit() {
   const root = await (loading ??= new GLTFLoader().loadAsync(url).then((g) => g.scene));

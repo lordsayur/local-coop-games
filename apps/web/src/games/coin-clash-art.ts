@@ -3,20 +3,21 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { pastel } from "../kit";
 import { BLOCKS, type Block, gapTo, HALF_D, HALF_W } from "./coin-clash-map";
 
 export const hash = (n: number) => (((Math.sin(n * 127.1) * 43758.5453) % 1) + 1) % 1; // stable "random": scenery must not change between mounts
 
 const cache = new Map<string, THREE.MeshStandardMaterial>();
-/** One shared flat-shaded material per colour and finish. */
-export const mat = (color: number, rough = 0.85, metal = 0) => {
-  const k = `${color}/${rough}/${metal}`;
+/** One shared flat-shaded material per colour and finish, in the kit's pastel palette (`keep`: the colour as given, for skin and eyes). */
+export const mat = (color: number, rough = 0.85, metal = 0, keep = false) => {
+  const k = `${color}/${rough}/${metal}/${keep}`;
   let m = cache.get(k);
-  if (!m) cache.set(k, (m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, flatShading: true })));
+  if (!m) cache.set(k, (m = new THREE.MeshStandardMaterial({ color: keep ? color : pastel(color), roughness: rough, metalness: metal, flatShading: true })));
   return m;
 };
 /** Window panes, bulbs, headlights: their glow is turned up at night (and blooms). */
-export const glow = new THREE.MeshStandardMaterial({ color: 0xffe2a0, emissive: 0xffc06a, emissiveIntensity: 0.4, roughness: 0.5, flatShading: true });
+export const glow = new THREE.MeshStandardMaterial({ color: pastel(0xffe2a0), emissive: 0xffc06a, emissiveIntensity: 0.4, roughness: 0.5, flatShading: true });
 
 const C = {
   wall: 0xe9c07a, batten: 0xc39150, trim: 0xf6ecd6, post: 0x6b4428, wood: 0xa8743f, plank: 0x9a6a3e, dark: 0x2a1f18,
@@ -87,7 +88,7 @@ function paint(geo: THREE.BufferGeometry, f: (x: number, z: number, i: number) =
     const x = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
     const z = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
     const [r, g, b] = f(x, z, i);
-    c.setRGB(r, g, b, THREE.SRGBColorSpace); // the functions speak sRGB, like every hex colour here
+    c.copy(pastel(c.setRGB(r, g, b, THREE.SRGBColorSpace))); // the functions speak sRGB, like every hex colour here
     for (let k = 0; k < 3; k++) col.set([c.r, c.g, c.b], (i + k) * 3);
   }
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
@@ -97,7 +98,7 @@ const tint = (geo: THREE.BufferGeometry, hex: number) => {
   let g = geo.index ? geo.toNonIndexed() : geo;
   g = g.clone();
   for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal") g.deleteAttribute(k);
-  const c = new THREE.Color(hex);
+  const c = pastel(hex);
   const arr = new Float32Array(g.attributes.position.count * 3);
   for (let i = 0; i < arr.length; i += 3) arr.set([c.r, c.g, c.b], i);
   g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
@@ -121,7 +122,8 @@ export interface Kid {
 const SKINS = [0xe0ac69, 0xc68642, 0x9a6232, 0xf1c27d];
 export function kid(shirtColor: THREE.ColorRepresentation, n: number, accent: number): Kid {
   const shirt = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.7, flatShading: true });
-  const skin = mat(SKINS[n % SKINS.length], 0.6);
+  // skin tones, eyes, mouth and songkok keep their real colours: pastel would wash them out
+  const skin = mat(SKINS[n % SKINS.length], 0.6, 0, true);
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -151,11 +153,11 @@ export function kid(shirtColor: THREE.ColorRepresentation, n: number, accent: nu
   put(body, new THREE.IcosahedronGeometry(0.34, 1), skin, 0, 1.34, 0);
   for (const sx of [-1, 1]) {
     put(body, new THREE.IcosahedronGeometry(0.08, 0), skin, sx * 0.33, 1.33, 0);
-    put(body, new THREE.SphereGeometry(0.075, 8, 6), 0xffffff, sx * 0.12, 1.37, 0.27).scale.set(1, 1.2, 0.6);
-    put(body, new THREE.SphereGeometry(0.042, 6, 4), 0x161616, sx * 0.12, 1.36, 0.31);
+    put(body, new THREE.SphereGeometry(0.075, 8, 6), mat(0xffffff, 0.85, 0, true), sx * 0.12, 1.37, 0.27).scale.set(1, 1.2, 0.6);
+    put(body, new THREE.SphereGeometry(0.042, 6, 4), mat(0x161616, 0.85, 0, true), sx * 0.12, 1.36, 0.31);
   }
-  put(body, new THREE.BoxGeometry(0.12, 0.03, 0.03), 0x7a2a22, 0, 1.2, 0.31);
-  put(body, new THREE.CylinderGeometry(0.27, 0.3, 0.19, 10), 0x15151a, 0, 1.64, -0.01, -0.08);
+  put(body, new THREE.BoxGeometry(0.12, 0.03, 0.03), mat(0x7a2a22, 0.85, 0, true), 0, 1.2, 0.31);
+  put(body, new THREE.CylinderGeometry(0.27, 0.3, 0.19, 10), mat(0x15151a, 0.85, 0, true), 0, 1.64, -0.01, -0.08);
   put(body, new THREE.CylinderGeometry(0.302, 0.302, 0.04, 10), accent, 0, 1.56, -0.01, -0.08);
   root.traverse((o) => {
     if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
@@ -234,6 +236,22 @@ const models = () =>
       if (m && m.map && !map) map = m.map;
     });
     if (!map) throw new Error("model atlas missing");
+    // the kit's palette for every model: recolour the shared atlas once, pixel by pixel
+    const img = map.image as HTMLImageElement | ImageBitmap;
+    const cv = document.createElement("canvas");
+    cv.width = img.width;
+    cv.height = img.height;
+    const g = cv.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, cv.width, cv.height);
+    const k = new THREE.Color();
+    const rgb = { r: 0, g: 0, b: 0 };
+    for (let i = 0; i < px.data.length; i += 4) {
+      pastel(k.setRGB(px.data[i] / 255, px.data[i + 1] / 255, px.data[i + 2] / 255, THREE.SRGBColorSpace)).getRGB(rgb, THREE.SRGBColorSpace);
+      px.data.set([rgb.r * 255, rgb.g * 255, rgb.b * 255], i);
+    }
+    g.putImageData(px, 0, 0);
+    map.image = cv;
     map.minFilter = THREE.LinearFilter;
     map.generateMipmaps = false;
     map.needsUpdate = true;
@@ -292,12 +310,7 @@ function terrain() {
   geo.translate(0, 0, 8);
   const pos = geo.attributes.position;
   const col = new Float32Array(pos.count * 3);
-  const g0 = new THREE.Color(0x3f9e3a);
-  const g1 = new THREE.Color(0x66bb4c);
-  const g2 = new THREE.Color(0x2c8a3e);
-  const sand = new THREE.Color(0xe6cf98);
-  const wet = new THREE.Color(0xc7a874);
-  const bed = new THREE.Color(0x9e9b78);
+  const [g0, g1, g2, sand, wet, bed] = [0x3f9e3a, 0x66bb4c, 0x2c8a3e, 0xe6cf98, 0xc7a874, 0x9e9b78].map(pastel);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -324,7 +337,7 @@ function water() {
     transparent: true,
     depthWrite: false,
     fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uDay: { value: 1 }, uShallow: { value: new THREE.Color(0x58e0cc) }, uMid: { value: new THREE.Color(0x1fa7a8) }, uDeep: { value: new THREE.Color(0x0b5666) } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 }, uDay: { value: 1 }, uShallow: { value: pastel(0x58e0cc) }, uMid: { value: pastel(0x1fa7a8) }, uDeep: { value: pastel(0x0b5666) } }]),
     vertexShader: `varying vec3 vW;
 #include <fog_pars_vertex>
 void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
@@ -357,7 +370,7 @@ void main(){
 /** The mosque beyond the water village: plaster walls, a smooth golden dome and two minarets. */
 function mosque() {
   const g = new THREE.Group();
-  const gold = new THREE.MeshStandardMaterial({ color: 0xe8b923, roughness: 0.25, metalness: 0.9 });
+  const gold = new THREE.MeshStandardMaterial({ color: pastel(0xe8b923), roughness: 0.25, metalness: 0.9 });
   const z = -HALF_D - 44;
   box(g, 16, 5, 10, 0xf4f0e6, 0, -1, z);
   cyl(g, 4.2, 4.2, 1.2, 24, 0xf4f0e6, 0, 4, z);
@@ -397,7 +410,7 @@ function inst(src: THREE.Object3D, spots: Spot[], shadow = true) {
     o3.scale.set(p.s ?? 1, p.sy ?? p.s ?? 1, p.s ?? 1);
     o3.updateMatrix();
     m.setMatrixAt(i, o3.matrix);
-    if (p.color !== undefined) m.setColorAt(i, c.set(p.color));
+    if (p.color !== undefined) m.setColorAt(i, c.copy(pastel(p.color)));
   });
   m.castShadow = shadow;
   m.receiveShadow = true;

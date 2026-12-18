@@ -38,7 +38,7 @@ type Hooks = {
   teleport(id: string, x: number, z: number): void;
   face(id: string, ry: number): void;
   surface(id: string): string;
-  hens(): { x: number; z: number; y: number; state: string; team: number }[];
+  hens(): { x: number; z: number; y: number; state: string; team: number; stun: number }[];
   park(i: number, x: number, z: number, stun?: number): void;
   hops(): number;
   give(id: string, i: number): void;
@@ -50,8 +50,23 @@ type Hooks = {
   bump(i: number, x?: number, z?: number): void;
   nuts(): { x: number; z: number; y: number; landed: boolean }[];
   warp(sec: number): void;
+  pen(i: number, team: number): void;
+  left(): number;
 };
 type P = { x: number; z: number; r: number };
+
+/** Every chicken in a coop: "Last call!", the clock drops to 15 s, and the round ends then (not at once). */
+export const LastCall: Story = {
+  args: { players: 2 },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 });
+    for (let i = 0; i < 15; i++) lcg().pen(i, i < 8 ? 0 : 1);
+    await until(() => expect(lcg().left()).toBeLessThanOrEqual(15), { timeout: SLOW });
+    expect(sceneOf(canvasElement).results).toBeUndefined();
+    lcg().warp(20);
+    await until(() => expect(sceneOf(canvasElement).title).toBe("Team Biru wins! 8 to 7"), { timeout: SLOW });
+  },
+};
 
 /** Ten pounces from close up (under 1.6 m): a chicken never dodges those, so catching is skill, not luck. */
 export const PounceDrill: Story = {
@@ -199,6 +214,27 @@ export const Playthrough: Story = {
       await until(() => expect(lcg().score()[0]).toBe(2), { timeout: SLOW });
     });
 
+    await step("raid the rival coop: a settled chicken is flushed out, one point off", async () => {
+      lcg().warp(5); // the two in A's coop settle down
+      const h = lcg().hens().find((c) => c.state === "pen" && c.team === 0)!;
+      const z = Math.min(-9, Math.max(-10, h.z)); // through the gate gap
+      lcg().teleport(B, h.x + 4.05, z);
+      lcg().face(B, -Math.PI / 2);
+      const before = lcg().score()[0];
+      await b.tap("Pounce");
+      await until(() => expect(lcg().score()[0]).toBe(before - 1), { timeout: SLOW });
+      await until(() => expect(lcg().state(B)).toBe("walk"), { timeout: SLOW });
+      const hs = lcg().hens();
+      const gate = (c: { x: number; z: number }) => Math.hypot(c.x - pen.x - 3, c.z - pen.z);
+      const out = hs.reduce((best, c, i) => (c.state === "loose" && (best < 0 || gate(c) < gate(hs[best])) ? i : best), -1); // the one that flew out
+      expect(gate(hs[out])).toBeLessThan(5); // out by the gate (it may run a little)
+      lcg().give(A, out); // A takes it home again
+      lcg().teleport(A, pen.x + 3.4, pen.z);
+      a.stick(0, -1, 0);
+      await until(() => expect(lcg().score()[0]).toBe(before), { timeout: SLOW });
+      a.rest(0);
+    });
+
     await step("a car runs a player over: flung, dazed, flat", async () => {
       lcg().teleport(B, -1.1, 0); // lane 0 drives toward the camera (+z)
       lcg().spawnCar(0, -3);
@@ -246,8 +282,8 @@ export const Playthrough: Story = {
       await until(() => expect(sceneOf(canvasElement).results).toBeDefined(), { timeout: SLOW });
       const r = sceneOf(canvasElement).results!;
       expect(r).toHaveLength(3);
-      expect(sceneOf(canvasElement).title).toMatch(/^Team Biru wins! 2 to [01]$/); // a chicken may wander into a coop by itself
-      expect(r.find((x) => x.id === A)!.detail).toMatch(/^2 caught/);
+      expect(sceneOf(canvasElement).title).toMatch(/^Team Biru wins! \d+ to [01]$/); // a chicken may wander into a coop by itself
+      expect(r.find((x) => x.id === A)!.detail).toMatch(/^3 caught/);
       expect(room.players.size).toBe(3);
     });
   },

@@ -22,6 +22,8 @@ const REACH = 0.95; // where the hands touch down, in front of you...
 const HAND = 0.8; // ...and how far from there a chicken still counts
 const PRONE_MISS = 0.95;
 const PRONE_HIT = 0.35;
+const ROOST = 4000; // ms in a coop before a chicken settles down and can be flushed out again
+const LAST_CALL = 15; // s left once no chicken is loose
 const FLEE = 3.6;
 const ROUND = 150;
 const TILT = 0.62;
@@ -579,6 +581,19 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     pop(h.x, 1.4, h.z, "+1", hex(tone(col).getHex()));
     if (finish) drawHud();
   };
+  /** A raid: the chicken flies out over the gate, loose and dazed, and that coop loses it. The raider lies flat in their coop. */
+  const flush = (a: Avatar, h: Chick) => {
+    const t = h.team;
+    const pen = PENS[t];
+    if (finish) teamScore[t]--;
+    Object.assign(h, { state: "loose", team: -1, x: pen.x + pen.s * (PEN_W / 2 - 0.3), z: pen.z, y: 0.6, vy: 5.5, kx: pen.s * 4.5, kz: (Math.random() - 0.5) * 2, stun: 0.6, release: 0 });
+    burst(h.x, 0.8, h.z, FEATHER[0], { n: 22, speed: 3.5, up: 3, life: 1 });
+    pop(pen.x, 2, pen.z, "FLUSH!", hex(tone(TEAM_COLORS[a.team]).getHex()));
+    ring(pen.x, 0, pen.z, TEAM_COLORS[t], 2.2);
+    a.state = "prone";
+    a.st = PRONE_MISS;
+    drawHud();
+  };
   const tripOnRock = (a: Avatar, rock: Rock) => {
     const [fx_, fz_] = facing(a);
     a.kx = fx_ * 4.5;
@@ -624,6 +639,17 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       ring(q.x, 0, q.z, 0xffffff, 1.6);
       burst(q.x, 1, q.z, 0xfff3df, { n: 14, speed: 3, up: 2, life: 0.6 });
       return;
+    }
+    // hands in the rival coop: a chicken that has settled there (4 s) is knocked back out of the gate, one point off their score
+    const rival = 1 - a.team;
+    if (inPen(hx, hz, 0.3) === rival) {
+      let out: Chick | undefined;
+      let od = HAND;
+      for (const h of hens) {
+        const d = Math.hypot(h.x - hx, h.z - hz);
+        if (h.state === "pen" && h.team === rival && performance.now() - h.penT >= ROOST && d < od) (od = d), (out = h);
+      }
+      if (out) return flush(a, out);
     }
     let best: Chick | undefined;
     let bd = HAND;
@@ -757,6 +783,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   };
   let secs = -1;
   let calls = 0;
+  let calm = false; // every chicken is in a coop
   let nutT = 0;
   st.renderer.info.autoReset = false; // count the whole frame (the effect passes render several times)
   st.onFrame((dt, t) => {
@@ -1049,7 +1076,15 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       const under = [...avatars.values()].some((a) => Math.hypot(a.mesh.position.x - b.x, a.mesh.position.z - b.z) < 2) || hens.some((c) => Math.hypot(c.x - b.x, c.z - b.z) < 1.8);
       r.material.opacity += ((under ? 0.35 : 1) - r.material.opacity) * Math.min(1, dt * 8);
     });
-    if (finish && !over && ((hens.length > 0 && loose() === 0 && avatars.size > 0) || now - t0 >= ROUND * 1000)) endRound();
+    // no chicken loose: "Last call!" and at most 15 s more (a raid can still open a coop)
+    const none = !!finish && !over && hens.length > 0 && loose() === 0 && avatars.size > 0;
+    if (none && !calm) {
+      const left = ROUND - (now - t0) / 1000;
+      if (left > LAST_CALL) t0 -= (left - LAST_CALL) * 1000;
+      say("Last call!", "#ffffff");
+    }
+    calm = none;
+    if (finish && !over && now - t0 >= ROUND * 1000) endRound();
 
     fx.update(dt);
     for (let i = rings.length - 1; i >= 0; i--) {
@@ -1202,6 +1237,9 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const puff = c.fluster > 0 ? 1.18 + Math.sin(t * 30) * 0.05 : c.tell > 0 ? 0.85 : 1; // puffed up after a dodge, low before it
     m.body.scale.set(puff, c.tell > 0 ? 0.8 : puff, puff);
     if (c.fluster > 0) m.body.rotation.z = Math.sin(t * 24) * 0.25;
+    const sit = c.state === "pen" && now - c.penT >= ROOST && speed < 0.05; // settled: it can be flushed now
+    m.legL.visible = m.legR.visible = !sit;
+    if (sit) m.body.position.y = -0.14;
     const flap = air || wings || c.tell > 0 || c.fluster > 0 ? 1 : 0;
     m.wingL.rotation.z = flap ? -0.9 + Math.sin(t * 40) * 0.6 : 0;
     m.wingR.rotation.z = flap ? 0.9 - Math.sin(t * 40) * 0.6 : 0;
@@ -1247,7 +1285,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         dropNut(trees[i], [x, z]); // a test drops it on a chosen spot
       },
       nuts: () => nuts.map((n) => ({ x: n.x, z: n.z, y: n.y, landed: n.landed })),
-      warp: (sec: number) => (t0 -= sec * 1000),
+      warp: (sec: number) => {
+        t0 -= sec * 1000;
+        for (const c of hens) c.penT -= sec * 1000; // time passes in the coops too
+      },
+      pen: (i: number, team: number) => hens[i] && lock(hens[i], team),
+      left: () => Math.max(0, ROUND - (performance.now() - t0) / 1000),
       calls: () => calls,
       mem: () => ({ ...st.renderer.info.memory }),
     };

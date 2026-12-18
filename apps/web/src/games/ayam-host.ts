@@ -7,7 +7,7 @@ import { stage } from "../kit/stage";
 import type { Player, Room } from "../net";
 import { TEAM_COLORS, TEAM_NAMES, balai, base, car as makeCar, chicken, coop, hat, house, patches, shirt, type Hen as HenModel } from "./ayam-art";
 import {
-  BALAI, CAR, DISCS, HALF_D, HALF_W, HEN_R, HOUSE_AT, HOUSE_SCALE, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, grip, henSpawns, inPen, makeField, penRect, penSlot, rockAt, soak, spawn, walls,
+  BALAI, CAR, DISCS, dodgeChance, HALF_D, HALF_W, HEN_R, HOUSE_AT, HOUSE_SCALE, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, grip, henSpawns, inPen, makeField, penRect, penSlot, rockAt, soak, spawn, walls,
   type Disc, type Rock,
 } from "./ayam-map";
 import type { Cleanup, Finish, Options } from "./index";
@@ -86,6 +86,9 @@ interface Chick {
   peck: number;
   scared: boolean; // running from someone (a fresh scare reacts quickly)
   slot: number; // where it roosts in the coop (penSlot)
+  tell: number; // crouching, about to hop out of a dive's way
+  away: [number, number]; // ...in this direction
+  fluster: number; // just dodged: puffed up and wobbly, can't dodge again
   penT: number; // when it was locked in
   by?: Avatar; // who threw it: they get the credit if it lands in a coop
 }
@@ -341,7 +344,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     m.root.scale.setScalar(1.6); // a toy-sized chicken: easy to see from the big screen
     m.root.traverse((o) => o instanceof THREE.Mesh && (o.castShadow = true));
     scene.add(m.root);
-    const h: Chick = { m, x, z, y: 0, vy: 0, kx: 0, kz: 0, dir: Math.random() * 6.28, think: Math.random(), idle: false, side: Math.random() < 0.5 ? 1 : -1, blocked: 0, hop: 0, stun: 0, state: "loose", team: -1, release: 0, peck: 0, scared: false, slot: 0, penT: 0 };
+    const h: Chick = { m, x, z, y: 0, vy: 0, kx: 0, kz: 0, dir: Math.random() * 6.28, think: Math.random(), idle: false, side: Math.random() < 0.5 ? 1 : -1, blocked: 0, hop: 0, stun: 0, state: "loose", team: -1, release: 0, peck: 0, scared: false, slot: 0, penT: 0, tell: 0, away: [0, 0], fluster: 0 };
     hens.push(h);
     return h;
   };
@@ -512,18 +515,42 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   /** Pounce: a flying belly-flop forward, hands first. What the hands land on is decided when you touch down. */
   const dive = (a: Avatar) => {
     const p = a.mesh.position;
+    if (Math.hypot(a.ix, a.iz) > 0.3) a.mesh.rotation.y = Math.atan2(a.ix, a.iz); // where the stick points, or where you face
     const [fx_, fz_] = facing(a);
     const k = grip(field, p.x, p.z).k > 0.5 ? 1 : 0.55; // mud: a sad little hop
+    const v = Math.max(DIVE_V, Math.hypot(a.vx, a.vz) + 0.6) * k; // a running pounce keeps its run
     a.state = "dive";
     a.vy = DIVE_UP * (k < 1 ? 0.8 : 1);
-    a.vx = fx_ * DIVE_V * k;
-    a.vz = fz_ * DIVE_V * k;
+    a.vx = fx_ * v;
+    a.vz = fz_ * v;
+    // the chicken it is aimed at may see it coming: one roll, now, and only from far off (dodgeChance)
+    let c: Chick | undefined;
+    let cd = 4.5;
+    for (const h of hens) {
+      const d = Math.hypot(h.x - p.x, h.z - p.z);
+      if (h.state === "loose" && h.stun <= 0 && h.y < 0.1 && d < cd) (cd = d), (c = h);
+    }
+    if (c && c.fluster <= 0 && c.tell <= 0 && nearest(c) === a && Math.random() < dodgeChance(cd)) {
+      const side = Math.sign(fx_ * (c.z - p.z) - fz_ * (c.x - p.x)) || 1; // hop away from the line of the dive
+      c.tell = 0.15;
+      c.away = [-fz_ * side, fx_ * side];
+    }
     a.kx = a.kz = 0;
     a.squash = -0.6; // crouch, then pop
     a.air = true;
     burst(p.x, 0.1, p.z, 0xfff3df, { n: 10, speed: 1.8, up: 0.6, life: 0.45 });
     if (Math.random() < 0.3) pop(p.x, 2.3, p.z, pick(["WHEEE!", "BANZAI!", "HAIYA!"]), "#ffffff");
   };
+  const nearest = (c: Chick) => {
+    let near: Avatar | undefined;
+    let nd = 1e9;
+    for (const a of avatars.values()) {
+      const d = Math.hypot(a.mesh.position.x - c.x, a.mesh.position.z - c.z);
+      if (d < nd) (nd = d), (near = a);
+    }
+    return near;
+  };
+  let hops = 0;
   /** Throw the chicken you hold, forward and up: over a fence, into a coop, or just away. */
   const throwHen = (a: Avatar) => {
     const h = a.hold!;
@@ -1059,6 +1086,18 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     }
     c.hop = Math.max(0, c.hop - h);
     c.stun = Math.max(0, c.stun - h);
+    c.fluster = Math.max(0, c.fluster - h);
+    if (c.tell > 0 && c.state === "loose") {
+      // the tell: a crouch and a flap, then the hop
+      c.tell -= h;
+      if (c.tell <= 0) {
+        c.vy = 4.2;
+        c.kx = c.away[0] * 4.5;
+        c.kz = c.away[1] * 4.5;
+        c.fluster = 1.4;
+        hops++;
+      }
+    }
     const air = c.y > 0.02 || c.vy > 0;
     if (air) {
       c.vy -= GRAVITY * h;
@@ -1116,14 +1155,6 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
           }
           speed = Math.min(4.8, FLEE * (1 + (1 - nd / R) * 0.5)) * g.k;
           wings = 1;
-          if (diving && near.air && nd < 2.4 && c.hop <= 0 && Math.random() < h * 5) {
-            // a dodge: a little flapping hop sideways, across the diver's line
-            c.hop = 1.4;
-            c.vy = 4.2;
-            const a = near.mesh.rotation.y + (Math.PI / 2) * c.side;
-            c.kx = Math.sin(a) * 4.5;
-            c.kz = Math.cos(a) * 4.5;
-          }
         } else {
           c.scared = false;
           c.think -= h;
@@ -1168,7 +1199,10 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     c.peck = speed < 0.05 && !flat && !air ? Math.abs(Math.sin(t * 4 + c.dir * 3)) : 0;
     m.head.position.z = 0.2 + c.peck * 0.06;
     m.head.rotation.x = c.peck * 0.9 + (flat ? Math.sin(t * 12) * 0.3 : 0);
-    const flap = air || wings ? 1 : 0;
+    const puff = c.fluster > 0 ? 1.18 + Math.sin(t * 30) * 0.05 : c.tell > 0 ? 0.85 : 1; // puffed up after a dodge, low before it
+    m.body.scale.set(puff, c.tell > 0 ? 0.8 : puff, puff);
+    if (c.fluster > 0) m.body.rotation.z = Math.sin(t * 24) * 0.25;
+    const flap = air || wings || c.tell > 0 || c.fluster > 0 ? 1 : 0;
     m.wingL.rotation.z = flap ? -0.9 + Math.sin(t * 40) * 0.6 : 0;
     m.wingR.rotation.z = flap ? 0.9 - Math.sin(t * 40) * 0.6 : 0;
     if (flat && Math.random() < h * 3) burst(c.x, 0.7, c.z, 0xffd661, { n: 1, speed: 0.8, up: 0.3, life: 0.6 });
@@ -1192,7 +1226,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       face: (id: string, ry: number) => at(id) && (at(id).mesh.rotation.y = ry),
       surface: (id: string) => grip(field, at(id).mesh.position.x, at(id).mesh.position.z).kind,
       hens: () => hens.map((c) => ({ x: c.x, z: c.z, y: c.y, state: c.state, team: c.team, stun: c.stun })),
-      park: (i: number, x: number, z: number) => hens[i] && Object.assign(hens[i], { x, z, y: 0, vy: 0, kx: 0, kz: 0, stun: 60, state: "loose" }),
+      park: (i: number, x: number, z: number, stun = 60) => hens[i] && Object.assign(hens[i], { x, z, y: 0, vy: 0, kx: 0, kz: 0, stun, state: "loose", tell: 0, fluster: 0 }),
+      hops: () => hops,
       give: (id: string, i: number) => {
         const a = at(id);
         const c = hens[i];

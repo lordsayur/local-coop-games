@@ -39,7 +39,8 @@ type Hooks = {
   face(id: string, ry: number): void;
   surface(id: string): string;
   hens(): { x: number; z: number; y: number; state: string; team: number }[];
-  park(i: number, x: number, z: number): void;
+  park(i: number, x: number, z: number, stun?: number): void;
+  hops(): number;
   give(id: string, i: number): void;
   field(): { spots: (P & { water: number; mud: number })[]; rocks: P[] };
   rain(on: boolean | null): void;
@@ -51,6 +52,26 @@ type Hooks = {
   warp(sec: number): void;
 };
 type P = { x: number; z: number; r: number };
+
+/** Ten pounces from close up (under 1.6 m): a chicken never dodges those, so catching is skill, not luck. */
+export const PounceDrill: Story = {
+  args: { players: 2 },
+  play: async ({ canvasElement }) => {
+    const [a] = sceneOf(canvasElement).pads;
+    await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 });
+    const A = a.player.id;
+    lcg().rain(false);
+    const before = lcg().hops();
+    for (let i = 0; i < 10; i++) {
+      lcg().teleport(A, -12, 8 - (i % 2) * 6);
+      lcg().face(A, Math.PI / 2);
+      lcg().park(4, -12 + 1.2, 8 - (i % 2) * 6, 0); // awake, 1.2 m ahead
+      await a.tap("Pounce");
+      await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW });
+    }
+    expect(lcg().hops()).toBe(before);
+  },
+};
 const lcg = () => (window as unknown as { __lcg: Hooks }).__lcg;
 // a software-rendered headless browser draws only a few frames a second, and the game's time slows with it
 const SLOW = 15000;

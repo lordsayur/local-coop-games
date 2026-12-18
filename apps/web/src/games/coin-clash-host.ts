@@ -14,7 +14,6 @@ const AIR = 4; // ...and in the air: a jump is a commitment
 const GRAVITY = 22;
 const JUMP = 9; // peak 1.84 above the floor, about 4.9 m of air at full speed
 const GROUND_COINS = 20;
-const RESPAWN = 12; // seconds until a tower coin comes back
 const ROUND = 120; // one minute of day, one of night
 const TILT = 0.7;
 const PUSH = 22; // knock speed a push gives; decays at DECAY: about 3.7 m, off any tower
@@ -73,8 +72,6 @@ interface Coin {
   z: number;
   y: number;
   v: number;
-  fixed: boolean; // a tower coin: it comes back
-  back: number; // when it comes back (ms), 0 = here
 }
 
 const smooth = THREE.MathUtils.smoothstep;
@@ -83,7 +80,7 @@ const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 /**
  * The arena. With no `finish` it is the lobby: free roaming, daytime, positions kept across a host reload.
  * With `finish` it is a round: everyone restarts at the spawn, coins go out, the clock runs two minutes
- * (day, then night) and `finish` is called once at 0:00. `opts.mode` is "teams" or "ffa".
+ * (day, then night) and `finish` is called once, at 0:00 or when the last coin is taken. `opts.mode` is "teams" or "ffa".
  */
 export function arena(root: HTMLElement, room: Room, finish: Finish | undefined, opts: Options): Cleanup {
   const teamMode = opts.mode === "teams";
@@ -326,28 +323,30 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         for (const [id, a] of avatars) if (a.team === i) rows.push(player(id));
       });
     else for (const id of avatars.keys()) rows.push(player(id));
-    hud.replaceChildren(...rows);
+    const left = document.createElement("small");
+    left.textContent = `Coins left: ${coins.length}`;
+    hud.replaceChildren(...rows, left);
   };
   let t0 = performance.now();
   let night = false;
   if (finish) {
-    const place = (x: number, z: number, v: number, fixed: boolean) => {
+    const place = (x: number, z: number, v: number) => {
       const y = floorAt(x, z, 99);
       const holder = new THREE.Group();
       holder.position.set(x, y + 0.75, z);
       holder.rotation.y = (x * 13 + z) % 6;
       scene.add(holder);
-      const c: Coin = { holder, x, z, y, v, fixed, back: 0 };
+      const c: Coin = { holder, x, z, y, v };
       coins.push(c);
       dress(c);
     };
-    for (const s of SPOTS) place(s.x, s.z, s.v, true);
+    for (const s of SPOTS) place(s.x, s.z, s.v);
     // the 1s on the ground: away from the towers, the spawn row and each other
     for (let tries = 0, left = GROUND_COINS; left > 0 && tries < 5000; tries++) {
       const x = (Math.random() * 2 - 1) * (HALF_W - 1);
       const z = -HALF_D + 1 + Math.random() * (HALF_D * 2 - 4.5);
       if (!BLOCKS.every((o) => gapTo(o, x, z) > 0.9) || !coins.every((c) => Math.hypot(c.x - x, c.z - z) > 2)) continue;
-      place(x, z, 1, false);
+      place(x, z, 1);
       left--;
     }
     root.append(hud);
@@ -358,7 +357,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       // test hooks (dev server and Storybook only): let the checks drive players
       (window as unknown as { __lcg?: object }).__lcg = {
         pos: (id: string) => avatars.get(id)?.mesh.position.toArray(),
-        coins: () => coins.filter((c) => !c.back).map((c) => ({ x: c.x, z: c.z, y: c.y, v: c.v })),
+        coins: () => coins.map((c) => ({ x: c.x, z: c.z, y: c.y, v: c.v })),
         teleport: (id: string, x: number, z: number, y = 0) => {
           const a = avatars.get(id);
           if (a) Object.assign(a, { kx: 0, kz: 0, vx: 0, vz: 0, vy: 0, daze: 0, stagger: 0 }), a.mesh.position.set(x, y, z), (a.peak = y);
@@ -630,10 +629,11 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       const hidden = hides(camera.position, eye, gateF);
       for (const gm of a.ghosts) gm.visible = hidden;
       if (finish && !over)
-        for (const c of coins) {
-          if (c.back || Math.hypot(c.x - p.x, c.z - p.z) > RADIUS + 0.4 || Math.abs(c.y - p.y) > 0.9) continue;
-          c.holder.visible = false;
-          c.back = c.fixed ? now + RESPAWN * 1000 : Infinity;
+        for (let i = coins.length - 1; i >= 0; i--) {
+          const c = coins[i];
+          if (Math.hypot(c.x - p.x, c.z - p.z) > RADIUS + 0.4 || Math.abs(c.y - p.y) > 0.9) continue;
+          scene.remove(c.holder); // gone for the round: every coin is taken once
+          coins.splice(i, 1);
           score.set(id, (score.get(id) ?? 0) + c.v);
           if (a.team >= 0) teamScore[a.team] += c.v;
           const col = COINS[c.v].color;
@@ -643,14 +643,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
           drawHud();
         }
     }
-    // tower coins come back: a little shower of sparks where they reappear
-    for (const c of coins)
-      if (c.back && c.back !== Infinity && now >= c.back) {
-        c.back = 0;
-        c.holder.visible = true;
-        burst(c.x, c.holder.position.y, c.z, COINS[c.v].color, { n: 16, speed: 1.2, up: 1.5, life: 0.7 });
-      }
-    if (finish && !over && now - t0 >= ROUND * 1000) endRound();
+    if (finish && !over && ((coins.length === 0 && avatars.size > 0) || now - t0 >= ROUND * 1000)) endRound();
     for (const c of coins) {
       c.holder.rotation.y += dt * 2.5;
       c.holder.position.y = c.y + 0.75 + Math.sin(t * 2 + c.x) * 0.08;

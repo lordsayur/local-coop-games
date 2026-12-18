@@ -50,7 +50,7 @@ export const BLOCKS: Block[] = [
 export const GATE = BLOCKS.find((o) => o.gate)!;
 export const PLATES = BLOCKS.filter((o) => o.kind === "plate");
 
-/** Fixed coins (worth more than the ground ones, and they come back a while after they are taken). */
+/** The coins on the towers (worth more than the random ones on the ground). Each is taken once. */
 export const SPOTS: { x: number; z: number; v: number }[] = [
   ...[-1, 1].flatMap((s) => [
     { x: 11 * s, z: -1.6, v: 5 },

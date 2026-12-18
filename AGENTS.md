@@ -57,10 +57,10 @@ exists.
   2.4, 3.2, then a beam (0.3 wide, you stand while your centre is within 0.2 of an edge) to the centre tower. The vault behind it is 6.4 m
   away and its bridge only runs while someone stands on one of the two ground plates (plus 1 s): the teamwork piece. The lone 2.4 pillar in
   front needs a long leap from the centre tower or a jump off a head (any player's head is a floor 1.7 up; you ride along). Coins: ground 1
-  (20, random), 0.8-2.4 tops 5, 3.2 tops, beams, pillar and vault 10 (tower coins come back after 12 s). Movement eases to the stick (fast on
+  (20, random), 0.8-2.4 tops 5, 3.2 tops, beams, pillar and vault 10; every coin is taken once. Movement eases to the stick (fast on
   the ground, slow in the air: a jump commits). Push lands only in front and never on a teammate; a hit knocks you back ~0.8 m, a miss lunges
   you ~1.2 m, and both leave you off balance for a moment. A fall of 2.5 m or more dizzies you for 1.2 s. 120 s round (night at 60 s), ends at
-  0:00. Dev-only `window.__lcg` hooks drive the `Playthrough` story. Checks: `e2e/coin-map.mjs` (every coin reachable, vault needs the bridge).
+  0:00 or when the last coin goes. Dev-only `window.__lcg` hooks drive the `Playthrough` story. Checks: `e2e/coin-map.mjs` (every coin reachable, vault needs the bridge).
 - Kampong Clash (`games/kampong*.ts`, id `kampong`): the first Coin Clash, kept whole for a game of its own (owner, 2026-12-18). A Brunei kampong compound in 38x24. `kampong-map.ts` is the level as data plus pure maths
   (platform blocks, roof volumes, props, `floorAt`, `hides`, coin spots); `kampong-art.ts` loads the Blender models (`public/models/*.glb`)
   and builds the smooth terrain, shader water with foam, fence and plant scatter; `kampong-host.ts` renders and runs it (the models load

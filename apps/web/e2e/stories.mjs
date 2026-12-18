@@ -1,6 +1,6 @@
-// Runs every story of one game's Storybook in a real browser: a story passes when it renders and its
+// Runs the stories of the one Storybook (all games) in a real browser: a story passes when it renders and its
 // `play` function (the long end-to-end run, if it has one) finishes without a failed assertion.
-// Needs the Storybook dev server up: `npm run storybook:coin-clash -w @local-coop-games/web`.
+// Needs the Storybook dev server up: `npm run storybook -w @local-coop-games/web`.
 //   [LITE=1] SB=http://localhost:6006 SHOTS=/tmp/e2e node apps/web/e2e/stories.mjs [story-id-substring]
 // Screenshots (what a human reviews) land in $SHOTS.
 import { chromium } from "playwright";

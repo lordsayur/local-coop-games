@@ -6,7 +6,7 @@ import { Particles } from "../kit/particles";
 import { sfx } from "../kit/sfx";
 import { stage } from "../kit/stage";
 import type { Player, Room } from "../net";
-import { TEAM_COLORS, TEAM_NAMES, balai, base, car as makeCar, chicken, coop, hat, house, patches, shirt, type Hen as HenModel } from "./ayam-art";
+import { TEAM_COLORS, TEAM_NAMES, bake, balai, base, car as makeCar, chicken, coop, flock, hat, house, patches, shirt, type Hen as HenModel } from "./ayam-art";
 import {
   BALAI, CAR, DISCS, dodgeChance, HALF_D, HALF_W, HEN_R, HOUSE_AT, HOUSE_SCALE, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, grip, henSpawns, inPen, makeField, penRect, penSlot, rockAt, soak, spawn, walls,
   type Disc, type Rock,
@@ -117,11 +117,11 @@ interface Nut {
 }
 interface Tree {
   disc: Disc;
-  obj?: THREE.Object3D;
+  i: number; // its copy in the instanced palms
   nuts: number;
   cd: number;
   sway: number;
-  regrow: number;
+  still: boolean; // done swaying: its instance is left alone
 }
 
 /** A word that floats in the scene and always shows (through roofs too): names over heads, the score over a coop. */
@@ -172,7 +172,8 @@ const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a
 export function arena(root: HTMLElement, room: Room, finish: Finish | undefined, _opts: Options): Cleanup {
   const st = stage(root);
   const { scene, camera } = st;
-  const fx = new Particles(scene);
+  const fx = new Particles(scene); // what glows: stars, sparks, the team burst at a coop
+  const stuff = new Particles(scene, { glow: false, size: 0.26, gravity: 4, drag: 2.2 }); // what is matter: feathers float, mud and dust fall
   sfx.log.length = 0; // tests read what this street played
   const seed = (Math.random() * 1e9) | 0;
   const field = makeField(seed);
@@ -225,19 +226,19 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   });
 
   // the kit loads a moment after the field is up; the round does not wait
-  const trees: Tree[] = DISCS.filter((d) => d.kind === "tree").map((disc) => ({ disc, nuts: 3, cd: 0, sway: 0, regrow: 0 }));
+  const trees: Tree[] = DISCS.filter((d) => d.kind === "tree").map((disc, i) => ({ disc, i, nuts: 3, cd: 0, sway: 0, still: true }));
+  let palms: THREE.InstancedMesh[] = []; // all ten palms, one draw per part
+  const palmAt = new THREE.Matrix4();
+  const palmTurn = new THREE.Euler();
   const kit = loadKit();
   kit
     .then((k) => {
       if (gone) return;
       const place = (x: number, z: number, ry = 0) => new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, z);
       const by = (kind: Disc["kind"]) => DISCS.filter((d) => d.kind === kind);
-      for (const t of trees) {
-        t.obj = k.make("tree");
-        t.obj.position.set(t.disc.x, 0, t.disc.z);
-        t.obj.rotation.y = t.disc.x * 3;
-        scene.add(t.obj);
-      }
+      const forest = k.many("tree", trees.map((t) => place(t.disc.x, t.disc.z, t.disc.x * 3)));
+      scene.add(forest);
+      palms = forest.children as THREE.InstancedMesh[];
       const many = (name: KitName, list: Disc[], s = 1) => scene.add(k.many(name, list.map((d, i) => place(d.x, d.z, i * 1.9).scale(new THREE.Vector3(s, s, s)))));
       many("crate", by("crate"));
       many("barrel", by("barrel"));
@@ -264,7 +265,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   // --- effects: rings, floating words, shake ---
   const v3 = new THREE.Vector3();
   const mat4 = new THREE.Matrix4();
-  const burst = (x: number, y: number, z: number, color: number, o: Parameters<Particles["burst"]>[2]) => fx.burst(v3.set(x, y, z), tone(color), o);
+  const MATTER = new Set([0xfff3df, 0xc58a55, 0xf2d9a4, 0x8a6040, 0x6fbf5a, 0x6b4a33]); // dust, feathers, mud, leaves, coconut: no glow
+  const burst = (x: number, y: number, z: number, color: number, o: Parameters<Particles["burst"]>[2]) => (MATTER.has(color) ? stuff : fx).burst(v3.set(x, y, z), tone(color), o);
   type Ring = { m: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; age: number; max: number; r: number };
   const rings: Ring[] = [];
   const spare: Ring["m"][] = []; // rings come and go all the time (rain ripples): reuse them
@@ -304,6 +306,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const team = n % 2;
     const fig = buddy(TEAM_COLORS[team], p.color, false);
     fig.body.add(hat(team)); // seen from above the hat is what shows most: it says the team, the ring at your feet and your name say which one is you
+    bake(fig.body, false); // bean, head, face and hat: one mesh per material (arms and legs still swing)
     const g = fig.root;
     g.traverse((o) => (o.renderOrder = 2)); // after the see-through silhouette, so it only shows where something hides you
     const ghost = new THREE.Mesh(ghostGeo, ghostMats[team]);
@@ -366,6 +369,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   const henShadows = new THREE.InstancedMesh(new THREE.CircleGeometry(0.3, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2e2530, transparent: true, opacity: 0.25, depthWrite: false }), hens.length);
   henShadows.frustumCulled = false;
   scene.add(henShadows);
+  const henDraw = flock(scene, hens.map((c) => c.m)); // fifteen chickens, one draw per body part
   const teamScore = [0, 0];
 
   // --- cars, warnings, coconuts ---
@@ -802,7 +806,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   };
   for (let i = 0; i < DROPS; i++) putDrop(i);
   const tint = document.createElement("div");
-  tint.style.cssText = "position:absolute;inset:0;pointer-events:none;opacity:0;background:linear-gradient(#1d2a40cc,#2a3a5266 60%,#2a3a5233)";
+  tint.style.cssText = "position:absolute;inset:0;pointer-events:none;opacity:0;background:#1d2a40"; // even: both coops get the same gloom
   root.insertBefore(tint, hud.isConnected ? hud : null); // under the HUD
   let rainK = 0; // 0 dry, 1 pouring (eased)
   let raining = false;
@@ -849,8 +853,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     rainK = THREE.MathUtils.clamp(rainK + (raining ? dt / 2 : -dt / 3), 0, 1);
     rainLines.visible = rainK > 0.01;
     dropMat.opacity = 0.55 * rainK;
-    tint.style.opacity = String(Math.max(rainK * 0.55, flash));
-    tint.style.background = flash > rainK * 0.55 ? "#fff" : "linear-gradient(#1d2a40cc,#2a3a5266 60%,#2a3a5233)";
+    tint.style.opacity = String(Math.max(rainK * 0.3, flash));
+    tint.style.background = flash > rainK * 0.3 ? "#fff" : "#1d2a40";
     flash = Math.max(0, flash - dt * 3);
     if (rainK > 0.8 && Math.random() < dt * 0.06) (flash = 0.7), (shake = Math.max(shake, 0.2)), sfx.play("thunder"); // lightning
     sfx.rain(rainK);
@@ -977,7 +981,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     for (const tr of trees) {
       if (nutT > 7 && tr.nuts < 3) tr.nuts++;
       tr.sway = Math.max(0, tr.sway - dt * 0.9);
-      if (tr.obj) (tr.obj.rotation.z = Math.sin(t * 17) * 0.07 * tr.sway), (tr.obj.rotation.x = Math.cos(t * 13) * 0.05 * tr.sway);
+      if (tr.sway > 0 || !tr.still) {
+        // a bumped palm sways; once it stops it is put upright one last time, then left alone
+        palmAt.makeRotationFromEuler(palmTurn.set(Math.cos(t * 13) * 0.05 * tr.sway, tr.disc.x * 3, Math.sin(t * 17) * 0.07 * tr.sway)).setPosition(tr.disc.x, 0, tr.disc.z);
+        for (const im of palms) im.setMatrixAt(tr.i, mat4.multiplyMatrices(palmAt, im.userData.part)), (im.instanceMatrix.needsUpdate = true);
+        tr.still = tr.sway <= 0;
+      }
     }
     if (nutT > 7) nutT = 0;
 
@@ -1116,6 +1125,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       henShadows.setMatrixAt(i, mat4.makeScale(k, 1, k).setPosition(c.x, 0.045, c.z));
     });
     henShadows.instanceMatrix.needsUpdate = true;
+    henDraw.update();
     // a balai roof fades while someone is under it
     roofs.forEach((r, i) => {
       const b = BALAI[i];
@@ -1134,6 +1144,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (finish && !over && now - t0 >= ROUND * 1000) endRound();
 
     fx.update(dt);
+    stuff.update(dt);
     for (let i = rings.length - 1; i >= 0; i--) {
       const r = rings[i];
       r.age += dt;
@@ -1342,6 +1353,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       calls: () => calls,
       mem: () => ({ ...st.renderer.info.memory }),
       sfx: () => [...sfx.log],
+      dressed: () => palms.length > 0, // the kit pieces (palms, crates, fence) are on the street
     };
   }
 
@@ -1351,6 +1363,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (!finish) savePos(); // a restart of the lobby keeps everyone where they stood
     observer.disconnect();
     fx.dispose();
+    stuff.dispose();
     st.dispose();
     hud.remove();
     clock.remove();

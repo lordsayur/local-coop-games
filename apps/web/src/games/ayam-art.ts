@@ -62,6 +62,39 @@ const zinc = clay(0x9fb4be, { roughness: 0.45, metalness: 0.3, sheen: 0, bump: 0
 const ink = clay(0x2e2530, { roughness: 0.4, sheen: 0, bump: 0 });
 
 /**
+ * One mesh per material for a model whose parts never move on their own (a house, a coop, a car, a shirt): the same
+ * look in a fraction of the draw calls. A named mesh (the balai roof the game fades) keeps its own.
+ */
+export function bake<T extends THREE.Object3D>(g: T, deep = true): T {
+  g.updateMatrixWorld(true);
+  const inv = g.matrixWorld.clone().invert();
+  const rel = new THREE.Matrix4();
+  const by = new Map<string, { mat: THREE.Material; cast: boolean; receive: boolean; geos: THREE.BufferGeometry[] }>();
+  const done: THREE.Mesh[] = [];
+  const each = (f: (o: THREE.Object3D) => void) => (deep ? g.traverse(f) : [...g.children].forEach(f)); // shallow: leave moving pivots (arms, legs) alone
+  each((o) => {
+    if (!(o instanceof THREE.Mesh) || o.name || Array.isArray(o.material)) return;
+    const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld));
+    for (const k of Object.keys(geo.attributes)) if (k !== "position" && k !== "normal" && k !== "uv") geo.deleteAttribute(k);
+    if (!geo.attributes.uv) geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+    geo.clearGroups();
+    const key = `${o.material.uuid}:${+o.castShadow}${+o.receiveShadow}`;
+    const e = by.get(key) ?? { mat: o.material, cast: o.castShadow, receive: o.receiveShadow, geos: [] as THREE.BufferGeometry[] };
+    e.geos.push(geo);
+    by.set(key, e);
+    done.push(o);
+  });
+  for (const o of done) o.removeFromParent();
+  for (const e of by.values()) {
+    const m = new THREE.Mesh(mergeGeometries(e.geos), e.mat);
+    m.castShadow = e.cast;
+    m.receiveShadow = e.receive;
+    g.add(m);
+  }
+  return g;
+}
+
+/**
  * A Brunei kampong house: a concrete ground floor (painted, with a plinth, grilled windows and the door), a timber
  * upper floor that sticks out over a veranda with a rail, shutters, and a clay-tile gable roof. 8 m wide, 5 m deep,
  * front toward +z, standing on y = 0, origin in the middle of the footprint.
@@ -117,7 +150,7 @@ export function house(accent: number): THREE.Group {
   g.add(dish, box(0.08, 0.5, 0.08, zinc, 3.2, 4.9, D / 2 + 0.05));
   const ac = box(0.9, 0.55, 0.4, trim, -3.3, 1.3, D / 2 + 0.2);
   g.add(ac);
-  return g;
+  return bake(g);
 }
 
 /** A coop: fence all round with a gate gap, straw, a roofed hutch against the back wall, and a mat in the team colour at the gate. Local +x is the gate side. */
@@ -160,7 +193,7 @@ export function coop(team: number): THREE.Group {
   mat.position.set(s * (PEN_W / 2 + 0.9), 0.03, 0);
   mat.receiveShadow = true;
   g.add(mat);
-  return g;
+  return bake(g);
 }
 /** Blue against yellow: tells apart for colour-blind players too, and red stays free for hazards. */
 export const TEAM_COLORS = [0x4f8fe8, 0xffc53d];
@@ -179,6 +212,8 @@ export function car(color: number): THREE.Group {
   const g = new THREE.Group();
   const paintM = clay(tone(color), { roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3 });
   const tyre = clay(0x2e2530, { roughness: 0.9, sheen: 0, bump: 0 });
+  const lampM = new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0xfff1b0, emissiveIntensity: 1.5 });
+  const tail = clay(0xe0505a, { roughness: 0.5 });
   g.add(box(CAR.wid, 0.7, CAR.len, paintM, 0, 0.35, 0, 0.25));
   g.add(box(CAR.wid - 0.2, 0.62, 1.9, paintM, 0, 1.0, -0.2, 0.22));
   g.add(box(CAR.wid - 0.12, 0.42, 1.7, glass, 0, 1.08, -0.2, 0.15));
@@ -190,13 +225,13 @@ export function car(color: number): THREE.Group {
       w.castShadow = true;
       g.add(w);
     }
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), new THREE.MeshStandardMaterial({ color: 0xfff1b0, emissive: 0xfff1b0, emissiveIntensity: 1.5 }));
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), lampM);
     lamp.position.set(sx * 0.6, 0.55, CAR.len / 2 - 0.04);
     lamp.scale.z = 0.5;
     g.add(lamp);
-    g.add(box(0.3, 0.14, 0.08, clay(0xe0505a, { roughness: 0.5 }), sx * 0.62, 0.5, -CAR.len / 2 + 0.01, 0.02));
+    g.add(box(0.3, 0.14, 0.08, tail, sx * 0.62, 0.5, -CAR.len / 2 + 0.01, 0.02));
   }
-  return g;
+  return bake(g);
 }
 
 /** A chicken, 0.5 m tall, facing +z, standing on y = 0. Wings and legs are pivots for the game to swing. */
@@ -259,10 +294,58 @@ export function shirt(color: number): THREE.Group {
   for (const sx of [-1, 1]) {
     const s = box(0.22, 0.2, 0.03, m, sx * 0.34, -0.38 - 0.04, 0, 0.01);
     s.rotation.z = -sx * 0.5;
-    s.position.y -= 0.0;
     p.add(s);
   }
-  return p;
+  return bake(p);
+}
+
+/**
+ * Every chicken in one draw per body part, not one per part per chicken. The models stay as invisible pivots the
+ * game animates; call `update()` each frame after moving them, and it copies where each part is into the instances.
+ */
+export function flock(scene: THREE.Scene, hens: Hen[]) {
+  const parts = hens.map((h) => {
+    const a: THREE.Mesh[] = [];
+    h.root.traverse((o) => o instanceof THREE.Mesh && a.push(o));
+    return a;
+  });
+  // the instances get white copies of the materials (the instance colour is the colour); the originals stay as they
+  // are: some are shared (the eyes' ink is also the coop's pop-hole)
+  const white = new Map<THREE.Material, THREE.MeshPhysicalMaterial>();
+  const whiteOf = (src: THREE.MeshPhysicalMaterial) => {
+    let m = white.get(src);
+    if (!m) {
+      m = src.clone(); // clone() does not carry the clay shader hook: put it back
+      m.onBeforeCompile = src.onBeforeCompile;
+      m.customProgramCacheKey = src.customProgramCacheKey;
+      m.color.set(0xffffff);
+      white.set(src, m);
+    }
+    return m;
+  };
+  const draws = parts[0].map((m0, k) => {
+    const im = new THREE.InstancedMesh(m0.geometry, whiteOf(m0.material as THREE.MeshPhysicalMaterial), hens.length);
+    parts.forEach((a, j) => im.setColorAt(j, (a[k].material as THREE.MeshPhysicalMaterial).color));
+    im.castShadow = m0.castShadow;
+    im.frustumCulled = false; // the flock is all over the street
+    scene.add(im);
+    return im;
+  });
+  for (const a of parts) for (const m of a) m.visible = false; // the models are only pivots now
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const shown = (m: THREE.Object3D, root: THREE.Object3D) => {
+    for (let p = m.parent; p && p !== root.parent; p = p.parent) if (!p.visible) return false;
+    return true;
+  };
+  return {
+    update() {
+      hens.forEach((h, j) => {
+        h.root.updateMatrixWorld(true);
+        parts[j].forEach((m, k) => draws[k].setMatrixAt(j, shown(m, h.root) ? m.matrixWorld : zero));
+      });
+      for (const d of draws) d.instanceMatrix.needsUpdate = true;
+    },
+  };
 }
 
 /** The raised diorama field: earth slab with a grass cap, a road with curbs and a dashed centre line, tufts. */
@@ -363,7 +446,7 @@ export function balai(): THREE.Group {
   roof.name = "roof"; // the game fades it while someone is under it
   (roof.material as THREE.Material).transparent = true;
   g.add(roof, box(1.6, 0.45, 0.5, post, 0, 0, -0.6, 0.04)); // a bench
-  return g;
+  return bake(g); // posts, beams and bench in one mesh; the roof stays its own
 }
 
 export const ROAD_END = HALF_D + 3;

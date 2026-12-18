@@ -134,6 +134,7 @@ export async function loadKit() {
       src.traverse((c) => {
         if (!(c instanceof THREE.Mesh)) return;
         const im = new THREE.InstancedMesh(c.geometry, c.material, at.length);
+        im.userData.part = c.matrixWorld.clone(); // where this part sits in the piece: to move one copy later, setMatrixAt(i, place × part)
         at.forEach((t, i) => im.setMatrixAt(i, m.multiplyMatrices(t, c.matrixWorld)));
         im.castShadow = im.receiveShadow = true;
         g.add(im);

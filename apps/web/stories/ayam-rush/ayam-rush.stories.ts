@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/html-vite";
 import { expect, waitFor } from "storybook/test";
 import { BOULDER, PENS, clear } from "../../src/games/ayam-map";
 import { ayamRush } from "../../src/games/ayam-rush";
+import { quality } from "../../src/kit";
 import { scene, sceneOf, type SceneOptions } from "../harness";
 
 const meta: Meta<SceneOptions> = {
@@ -16,8 +17,22 @@ const meta: Meta<SceneOptions> = {
 export default meta;
 type Story = StoryObj<SceneOptions>;
 
+/**
+ * Draw calls a frame may take with a full street (8 players, every pass counted), at lite quality: ~1350 before baking
+ * and instancing, ~540 after. Full quality draws the scene again for ambient occlusion, so the check runs in lite only
+ * (headless runs and slow machines; `?lite` forces it).
+ */
+const DRAW_BUDGET = 650;
 /** A round with eight players, four a side (the game is made for 4 vs 4). Drag a phone's stick, or click a phone and use WASD; Pounce is the button. */
-export const Round: Story = { args: { players: 8 } };
+export const Round: Story = {
+  args: { players: 8 },
+  play: async () => {
+    await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 });
+    await until(() => expect(lcg().dressed()).toBe(true), { timeout: SLOW });
+    for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r)); // a few whole frames with everything in
+    if (quality.lite) expect(lcg().calls()).toBeLessThanOrEqual(DRAW_BUDGET);
+  },
+};
 /** The pre-game street: practise the pounce, dodge a car. Chickens put in a coop come out again. */
 export const Lobby: Story = { args: { phase: "lobby" } };
 /** Two players: the street is big for two. */
@@ -53,6 +68,8 @@ type Hooks = {
   pen(i: number, team: number): void;
   left(): number;
   sfx(): string[];
+  dressed(): boolean;
+  calls(): number;
 };
 type P = { x: number; z: number; r: number };
 

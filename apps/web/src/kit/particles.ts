@@ -16,25 +16,37 @@ const dot = () => {
   return new THREE.CanvasTexture(c);
 };
 
+/** How a pool looks and moves. `glow` adds light (sparks, magic); without it particles are matter (mud, feathers, dust) and keep their colour. */
+export interface ParticleLook {
+  size?: number;
+  glow?: boolean;
+  gravity?: number; // m/s² down
+  drag?: number; // how fast they lose speed (feathers float, sparks fly)
+}
+
 /**
- * Cheap particles for every game: one pool of glowing points, one `burst` call per effect (pickup
- * sparks, landing dust, a push). Additive, so it blooms with the stage. Call `update` each frame.
+ * Cheap particles for every game: one pool of points, one `burst` call per effect (pickup sparks, landing dust,
+ * a push). The default glows (additive, it blooms with the stage); `{ glow: false }` is a pool of matter that
+ * can be dark: brown mud, cream feathers. Call `update` each frame.
  */
 export class Particles {
   readonly points: THREE.Points;
   private pos = new Float32Array(MAX * 3);
-  private col = new Float32Array(MAX * 3);
-  private base = new Float32Array(MAX * 3);
+  private col = new Float32Array(MAX * 4); // rgb, and alpha that fades out
   private vel = new Float32Array(MAX * 3);
   private life = new Float32Array(MAX); // seconds left; <= 0 = free
   private span = new Float32Array(MAX);
   private next = 0;
+  private gravity: number;
+  private drag: number;
 
-  constructor(scene: THREE.Scene, size = 0.22) {
+  constructor(scene: THREE.Scene, { size = 0.22, glow = true, gravity = 6, drag = 0 }: ParticleLook = {}) {
+    this.gravity = gravity;
+    this.drag = drag;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
-    geo.setAttribute("color", new THREE.BufferAttribute(this.col, 3));
-    const mat = new THREE.PointsMaterial({ size, map: dot(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
+    geo.setAttribute("color", new THREE.BufferAttribute(this.col, 4)); // four components: three draws the alpha too
+    const mat = new THREE.PointsMaterial({ size, map: dot(), vertexColors: true, transparent: true, depthWrite: false, blending: glow ? THREE.AdditiveBlending : THREE.NormalBlending, sizeAttenuation: true });
     this.points = new THREE.Points(geo, mat);
     this.points.frustumCulled = false;
     this.pos.fill(-1e4); // parked far away until used
@@ -51,7 +63,7 @@ export class Particles {
       const s = speed * (0.4 + Math.random() * 0.6);
       this.pos.set([at.x, at.y, at.z], i * 3);
       this.vel.set([Math.cos(a) * s, up * (0.5 + Math.random()), Math.sin(a) * s], i * 3);
-      this.base.set([c.r, c.g, c.b], i * 3);
+      this.col.set([c.r, c.g, c.b, 1], i * 4);
       this.life[i] = this.span[i] = life * (0.6 + Math.random() * 0.4);
     }
   }
@@ -62,15 +74,15 @@ export class Particles {
   }
 
   update(dt: number) {
+    const k = Math.exp(-this.drag * dt);
     for (let i = 0; i < MAX; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
-      const f = Math.max(0, this.life[i] / this.span[i]);
-      this.vel[i * 3 + 1] -= 6 * dt; // gravity
-      for (let a = 0; a < 3; a++) {
-        this.pos[i * 3 + a] += this.vel[i * 3 + a] * dt;
-        this.col[i * 3 + a] = this.base[i * 3 + a] * f; // additive: fading to black is fading out
-      }
+      this.vel[i * 3] *= k;
+      this.vel[i * 3 + 2] *= k;
+      this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * k - this.gravity * dt;
+      for (let a = 0; a < 3; a++) this.pos[i * 3 + a] += this.vel[i * 3 + a] * dt;
+      this.col[i * 4 + 3] = Math.max(0, this.life[i] / this.span[i]); // fade out (additive: the same as fading to black)
       if (this.life[i] <= 0) this.pos.fill(-1e4, i * 3, i * 3 + 3);
     }
     this.points.geometry.attributes.position.needsUpdate = true;

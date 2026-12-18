@@ -17,6 +17,7 @@ let out: GainNode | undefined;
 let noiseBuf: AudioBuffer | undefined;
 let rainBed: { gain: GainNode; src: AudioBufferSourceNode } | undefined;
 let voices = 0;
+const listeners = new Set<() => void>(); // told when sound is muted, starts or is blocked
 let asked = 0; // last time we asked a stopped context to start
 const last = new Map<Sound, number>();
 let muted = (() => {
@@ -33,6 +34,7 @@ function audio(): AudioContext | undefined {
     const AC = globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
+    ctx.onstatechange = () => listeners.forEach((f) => f());
     const comp = ctx.createDynamicsCompressor(); // eight players at once: squash the peaks, not the speakers
     out = ctx.createGain();
     out.gain.value = muted ? 0 : 0.6;
@@ -77,6 +79,7 @@ function hiss(c: AudioContext, t: number, filter: BiquadFilterType, f0: number, 
   const s = c.createBufferSource();
   s.buffer = noiseBuf!;
   s.playbackRate.value = 0.8 + Math.random() * 0.4;
+  s.loop = true; // the buffer is 1 s of noise; a long rumble loops it (the seam can't be heard), stop() ends it
   const f = c.createBiquadFilter();
   f.type = filter;
   f.Q.value = q;
@@ -149,6 +152,11 @@ export const sfx = {
       /* private mode: just not remembered */
     }
     if (ctx && out) out.gain.setTargetAtTime(m ? 0 : 0.6, ctx.currentTime, 0.05);
+    listeners.forEach((f) => f());
+  },
+  /** The browser holds sound back until someone clicks or presses a key on this page (after a reload, say). */
+  get blocked() {
+    return !!ctx && ctx.state !== "running";
   },
   /** Play a sound. `pitch` and `vol` are factors (1 = as designed). */
   play(name: Sound, o: { pitch?: number; vol?: number } = {}) {
@@ -191,16 +199,22 @@ export const sfx = {
   },
 };
 
-/** The speaker button in the shared header (shown on the big screen only). */
+/** The speaker button in the shared header (shown on the big screen only). While the browser holds sound back, a click starts it. */
 export function muteButton(): HTMLButtonElement {
   const b = document.createElement("button");
   b.className = "theme mute";
   const sync = () => {
-    b.textContent = sfx.muted ? "🔇" : "🔊";
-    b.setAttribute("aria-label", sfx.muted ? "Sound off: turn it on" : "Sound on: turn it off");
+    const held = !sfx.muted && sfx.blocked;
+    b.textContent = sfx.muted ? "🔇" : held ? "🔈" : "🔊";
+    b.setAttribute("aria-label", sfx.muted ? "Sound off: turn it on" : held ? "Sound is waiting: click to start it" : "Sound on: turn it off");
     b.setAttribute("aria-pressed", String(sfx.muted));
   };
-  b.addEventListener("click", () => ((sfx.muted = !sfx.muted), sync()));
+  b.addEventListener("click", () => {
+    if (!sfx.muted && sfx.blocked) ctx?.resume().catch(() => {}); // this click is the permission: start, don't mute
+    else sfx.muted = !sfx.muted;
+    sync();
+  });
+  listeners.add(sync);
   sync();
   return b;
 }

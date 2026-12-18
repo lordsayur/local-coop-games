@@ -178,6 +178,9 @@ body:has(.play) .topbar {
 .topbar[data-route="join"] .joinpill {
   display: none;
 }
+.topbar:not([data-route="host"]) .mute {
+  display: none;
+}
 .theme {
   width: 2.5rem;
   height: 2.5rem;
@@ -682,6 +685,8 @@ header .ready {
 /* the controller deck: left thumb | middle | right thumb. Empty zones stay in the grid (their
    width is 0) so the middle never slides under a stick. */
 .deck {
+  /* --tint: a game's colour for this player (their team), set by controls.ts */
+  background: radial-gradient(ellipse at 50% 120%, color-mix(in srgb, var(--tint, transparent) 45%, transparent), transparent 70%);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -724,6 +729,41 @@ header .ready {
   font-weight: 900;
   touch-action: none;
   -webkit-touch-callout: none;
+}
+.pad-btn.flash {
+  animation: pad-flash 0.45s ease-out;
+}
+@keyframes pad-flash {
+  30% {
+    filter: brightness(1.6);
+    scale: 1.12;
+  }
+}
+/* a word from the game ("Tackled!"), a moment in the middle of the pad */
+.pad-note {
+  opacity: 0;
+  font-size: clamp(1.3rem, 7vh, 2.2rem);
+  font-weight: 900;
+  text-align: center;
+  color: var(--ink);
+  pointer-events: none;
+}
+.pad-note.show {
+  animation: pad-note 1.6s ease-out;
+}
+@keyframes pad-note {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  12%,
+  70% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+  }
 }
 .pad-btn.down {
   transform: translateY(6px);

@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import type { InputState } from "../controls";
+import type { Feedback, InputState } from "../controls";
 import { loadKit, clay, tone, type KitName } from "../kit";
 import { buddy, type Buddy } from "../kit/buddy";
 import { Particles } from "../kit/particles";
+import { sfx } from "../kit/sfx";
 import { stage } from "../kit/stage";
 import type { Player, Room } from "../net";
 import { TEAM_COLORS, TEAM_NAMES, balai, base, car as makeCar, chicken, coop, hat, house, patches, shirt, type Hen as HenModel } from "./ayam-art";
@@ -65,6 +66,8 @@ interface Avatar {
   halo: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; // under a carrier: the one to tackle
   pin: Tag; // the name over your head
   pinT: number; // seconds it still shows
+  told: number; // when the phone was last told its button label and team colour
+  toldHold: boolean; // ...and whether that said Throw
 }
 interface Chick {
   m: HenModel;
@@ -170,6 +173,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   const st = stage(root);
   const { scene, camera } = st;
   const fx = new Particles(scene);
+  sfx.log.length = 0; // tests read what this street played
   const seed = (Math.random() * 1e9) | 0;
   const field = makeField(seed);
   let gone = false;
@@ -321,10 +325,17 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const halo = new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({ color: tone(TEAM_COLORS[team]), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     halo.rotation.x = -Math.PI / 2;
     scene.add(g, shadow, halo);
-    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, team, catches: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, halo, pin, pinT: 4 });
+    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, team, catches: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, halo, pin, pinT: 4, told: 0, toldHold: false });
   };
   for (const p of room.players.values()) add(p);
   room.onJoin = add;
+  // the phone: its button says what a press does now (Pounce / Throw), the pad takes your team colour, and big moments get a word and a buzz
+  const tell = (a: Avatar, f: Feedback) => room.send(a.who, f);
+  const sync = (a: Avatar, now: number) => {
+    a.told = now;
+    a.toldHold = !!a.hold;
+    tell(a, { label: { pounce: a.hold ? "Throw" : "Pounce" }, tint: hex(tone(TEAM_COLORS[a.team]).getHex()) });
+  };
   room.onInput = (p, d) => {
     const a = avatars.get(p.id);
     const s = d as InputState | null;
@@ -368,6 +379,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     m.position.set(LANES[lane], 0.08, lane ? HALF_D - 2 : -HALF_D + 2); // where the car will come in
     scene.add(m);
     warns.push({ lane, t: 1.1, m });
+    sfx.play("horn");
   };
   const parked = new Map<number, THREE.Group[]>(); // cars that left the street, by colour, to drive again (no new meshes every few seconds)
   const spawnCar = (lane: number, z?: number) => {
@@ -395,6 +407,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     mark.scale.setScalar(0.2);
     scene.add(m, mark);
     nuts.push({ m, mark, x, z, y: 3.6, vy: 0, landed: false, age: 0 });
+    sfx.play("fall");
     t.nuts--;
   };
   /** Something bumped the trunk: it sways, leaves fly, and a coconut comes down somewhere near. */
@@ -540,6 +553,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     a.kx = a.kz = 0;
     a.squash = -0.6; // crouch, then pop
     a.air = true;
+    sfx.play("whoosh");
     burst(p.x, 0.1, p.z, 0xfff3df, { n: 10, speed: 1.8, up: 0.6, life: 0.45 });
     if (Math.random() < 0.3) pop(p.x, 2.3, p.z, pick(["WHEEE!", "BANZAI!", "HAIYA!"]), "#ffffff");
   };
@@ -562,6 +576,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     a.punch = 0.3;
     Object.assign(h, { by: a, state: "loose", holder: undefined, x: p.x + fx_ * 0.5, z: p.z + fz_ * 0.5, y: p.y + 1.9, vy: 5, kx: fx_ * 6, kz: fz_ * 6, stun: 1, dir: a.mesh.rotation.y });
     pop(p.x, p.y + 2.4, p.z, pick(["Kluk!", "Baawk!"]), "#ffffff");
+    sfx.play("whoosh", { pitch: 1.3, vol: 0.7 });
+    sfx.play("cluck");
   };
   const lock = (h: Chick, team: number, credit?: Avatar) => {
     h.state = "pen";
@@ -574,7 +590,9 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     h.release = finish ? 0 : performance.now() + 4500;
     h.penT = performance.now();
     if (finish) teamScore[team]++;
-    if (credit && credit.team === team) credit.catches++;
+    if (credit && credit.team === team) credit.catches++, tell(credit, { note: "+1!", flash: "pounce", buzz: 40 });
+    else if (credit) tell(credit, { note: "Wrong coop!" });
+    sfx.play("ding", { pitch: team ? 0.75 : 1 }); // each coop has its own note
     const col = TEAM_COLORS[team];
     burst(h.x, 0.6, h.z, col, { n: 16, speed: 2.4, up: 2.5, life: 0.8 });
     ring(h.x, 0, h.z, col, 1.4);
@@ -593,6 +611,10 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     a.state = "prone";
     a.st = PRONE_MISS;
     drawHud();
+    sfx.play("squawk");
+    sfx.play("thwack");
+    tell(a, { note: "Raid!", flash: "pounce" });
+    for (const b of avatars.values()) if (b.team === t) tell(b, { note: "Coop raided!", buzz: 120 });
   };
   const tripOnRock = (a: Avatar, rock: Rock) => {
     const [fx_, fz_] = facing(a);
@@ -601,6 +623,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     a.vy = 3.2;
     a.air = true;
     fall(a, 0.9 + rock.r * 1.4, pick(["Aduh!", "Eh?!", "Tersadung!"]));
+    sfx.play("thud");
+    tell(a, { note: "Tripped!", buzz: 120 });
     shake = Math.max(shake, 0.4); // the whole screen shakes only for big things: a car, a boulder, lightning
   };
 
@@ -629,12 +653,17 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         fall(foe, 0.8, "TACKLE!", "#ffffff");
         h.stun = 0.5; // a scramble, not a free steal
         a.st = 0.6;
+        sfx.play("thwack");
+        tell(foe, { note: "Tackled!", buzz: 200 });
+        tell(a, { note: "Tackle!", flash: "pounce" });
       } else {
         foe.kx += ((q.x - p.x) / d) * 5.4; // about 0.9 m: clears a gate
         foe.kz += ((q.z - p.z) / d) * 5.4;
         foe.squash = 0.5;
         pop(q.x, 2.2, q.z, "SHOVE!", "#ffffff");
         a.st = 0.35;
+        sfx.play("thwack", { pitch: 1.4, vol: 0.5 });
+        tell(foe, { note: "Shoved!" });
       }
       ring(q.x, 0, q.z, 0xffffff, 1.6);
       burst(q.x, 1, q.z, 0xfff3df, { n: 14, speed: 3, up: 2, life: 0.6 });
@@ -668,6 +697,9 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       ring(best.x, 0, best.z, 0xffd661, 1.6);
       pop(best.x, 1.6, best.z, pick(GOT), "#ffffff");
       drawHud();
+      sfx.play("pop");
+      sfx.play("cluck", { pitch: 1.2 });
+      tell(a, { note: "Got one!", flash: "pounce", buzz: 40 });
     } else {
       const rock = rockAt(field, hx, hz, 0.2) ?? rockAt(field, p.x, p.z); // a chicken under the hands is caught even beside a boulder
       if (rock) return tripOnRock(a, rock);
@@ -675,6 +707,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       a.st = PRONE_MISS;
       burst(hx, 0.2, hz, 0xfff3df, { n: 16, speed: 3, up: 1, life: 0.6 });
       pop(hx, 1.2, hz, pick(MISS), "#ffffff");
+      const g = grip(field, hx, hz).kind;
+      sfx.play(g === "puddle" ? "splash" : g === "mud" ? "squelch" : "thud"); // a belly-flop sounds like what it lands in
     }
     // a dive that ends at a trunk shakes it
     for (const t of trees) if (Math.hypot(t.disc.x - hx, t.disc.z - hz) < 1) bump(t, performance.now());
@@ -683,6 +717,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   const endRound = () => {
     if (!finish || over) return;
     over = true;
+    sfx.play("fanfare");
     for (const a of avatars.values()) a.ix = a.iz = 0;
     const best = Math.max(...teamScore);
     const winners = TEAM_NAMES.filter((_, i) => teamScore[i] === best);
@@ -797,6 +832,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         secs = left;
         clockText.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
         clock.classList.toggle("low", left <= 10);
+        if (left <= 10 && left > 0) sfx.play("tick", { pitch: left <= 3 ? 1.5 : 1 });
       }
       st.hour(9.5 + (el / ROUND) * 8); // a bright morning sliding into a golden evening
     } else if (!finish) st.hour(11);
@@ -806,6 +842,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (want !== raining) {
       raining = want;
       if (!over) say(raining ? "Hujan! Rain!" : "Lumpur! Mud!", raining ? "#cfe6ff" : "#c9a27a");
+      if (raining) sfx.play("rumble");
     }
     soak(field, raining, dt);
     wet.update();
@@ -815,7 +852,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     tint.style.opacity = String(Math.max(rainK * 0.55, flash));
     tint.style.background = flash > rainK * 0.55 ? "#fff" : "linear-gradient(#1d2a40cc,#2a3a5266 60%,#2a3a5233)";
     flash = Math.max(0, flash - dt * 3);
-    if (rainK > 0.8 && Math.random() < dt * 0.06) (flash = 0.7), (shake = Math.max(shake, 0.2)); // lightning
+    if (rainK > 0.8 && Math.random() < dt * 0.06) (flash = 0.7), (shake = Math.max(shake, 0.2)), sfx.play("thunder"); // lightning
+    sfx.rain(rainK);
     if (rainLines.visible) {
       for (let i = 0; i < DROPS; i++) {
         const o = i * 6;
@@ -872,6 +910,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         a.hurt = 1.4;
         const side = p.x >= LANES[c.lane] ? 1 : -1;
         fall(a, 1.9, "BEEEP!", "#ff8a8a");
+        sfx.play("crash");
+        tell(a, { note: "Run over!", buzz: 300 });
         a.kx = side * 12;
         a.kz = c.dir * 4;
         a.vy = 8;
@@ -886,6 +926,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         Object.assign(h, { kx: side * 9, kz: c.dir * 3, vy: 6, stun: 2.8 });
         burst(h.x, 0.5, h.z, FEATHER[0], { n: 22, speed: 3.5, up: 3, life: 1 });
         pop(h.x, 1.4, h.z, "BAAWK!", "#ffffff");
+        sfx.play("squawk", { pitch: 1.2 });
       }
     }
 
@@ -901,6 +942,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
           const p = a.mesh.position;
           if (a.state === "down" || Math.hypot(p.x - n.x, p.z - n.z) > 0.5 || n.y > p.y + 2 || n.y < p.y + 0.2) continue;
           fall(a, 1.4, "BONK!", "#ffb15a");
+          sfx.play("bonk");
+          tell(a, { note: "Bonk!", buzz: 150 });
           n.y = p.y + 2;
           n.vy = 3; // it bounces off the head
           burst(p.x, p.y + 2, p.z, 0x6b4a33, { n: 10, speed: 2, up: 2.5, life: 0.6 });
@@ -909,6 +952,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
           if (h.state === "loose" && h.stun < 1 && Math.hypot(h.x - n.x, h.z - n.z) < 0.4 && n.y < 0.9 && n.y > 0.1) {
             Object.assign(h, { stun: 3, vy: 3 });
             pop(h.x, 1.3, h.z, "Kok?!", "#ffffff");
+            sfx.play("cluck", { pitch: 0.8 });
           }
         }
         if (n.y <= 0.17) {
@@ -917,6 +961,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
           n.mark.visible = false;
           burst(n.x, 0.2, n.z, 0x6fbf5a, { n: 6, speed: 1.4, up: 1, life: 0.4 });
           ring(n.x, 0, n.z, 0xb8956a, 0.9);
+          sfx.play("thud", { pitch: 2, vol: 0.3 });
         }
       } else if (n.age > 3.2) {
         scene.remove(n.m, n.mark);
@@ -948,6 +993,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
 
     // --- players ---
     for (const a of avatars.values()) {
+      if (!!a.hold !== a.toldHold || now - a.told > 3000) sync(a, now); // on change, and now and then for a phone that reloaded
       a.hurt = Math.max(0, a.hurt - dt);
       a.punch = Math.max(0, a.punch - dt);
       if (a.want > 0 && !over && a.state === "walk" && !a.air) (a.want = 0), a.hold ? throwHen(a) : dive(a);
@@ -1011,7 +1057,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
               burst(p.x, 0.1, p.z, 0xfff3df, { n: 12, speed: 2.5, up: 0.8, life: 0.5 });
               a.squash = 0.6;
             }
-            if (g.kind !== "dry") burst(p.x, 0.1, p.z, g.kind === "mud" ? 0x8a6040 : 0x8fd0f2, { n: 14, speed: 2.5, up: 2.5, life: 0.6 });
+            if (g.kind !== "dry") burst(p.x, 0.1, p.z, g.kind === "mud" ? 0x8a6040 : 0x8fd0f2, { n: 14, speed: 2.5, up: 2.5, life: 0.6 }), sfx.play(g.kind === "mud" ? "squelch" : "splash", { vol: 0.6 });
             if (a.state === "down") a.spin = 0;
           }
           p.y = 0;
@@ -1082,6 +1128,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       const left = ROUND - (now - t0) / 1000;
       if (left > LAST_CALL) t0 -= (left - LAST_CALL) * 1000;
       say("Last call!", "#ffffff");
+      sfx.play("whistle");
     }
     calm = none;
     if (finish && !over && now - t0 >= ROUND * 1000) endRound();
@@ -1131,6 +1178,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         c.kz = c.away[1] * 4.5;
         c.fluster = 1.4;
         hops++;
+        sfx.play("cluck", { pitch: 1.4 });
       }
     }
     const air = c.y > 0.02 || c.vy > 0;
@@ -1293,11 +1341,13 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       left: () => Math.max(0, ROUND - (performance.now() - t0) / 1000),
       calls: () => calls,
       mem: () => ({ ...st.renderer.info.memory }),
+      sfx: () => [...sfx.log],
     };
   }
 
   return () => {
     gone = true;
+    sfx.rain(0);
     if (!finish) savePos(); // a restart of the lobby keeps everyone where they stood
     observer.disconnect();
     fx.dispose();

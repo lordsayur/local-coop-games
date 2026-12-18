@@ -52,6 +52,7 @@ type Hooks = {
   warp(sec: number): void;
   pen(i: number, team: number): void;
   left(): number;
+  sfx(): string[];
 };
 type P = { x: number; z: number; r: number };
 
@@ -88,6 +89,11 @@ export const PounceDrill: Story = {
   },
 };
 const lcg = () => (window as unknown as { __lcg: Hooks }).__lcg;
+/** What a phone shows: its button's word and the last note the game sent it. */
+const btnText = (pad: { el: HTMLElement }) => pad.el.querySelector(".pad-btn")?.textContent;
+const noteText = (pad: { el: HTMLElement }) => pad.el.querySelector(".pad-note")?.textContent;
+/** The sounds played since `from` (an index into the street's sound log). */
+const heard = (from: number) => lcg().sfx().slice(from);
 // a software-rendered headless browser draws only a few frames a second, and the game's time slows with it
 const SLOW = 15000;
 /** waitFor, but on the game's clock: it fails only after `timeout` ms AND 120 drawn frames (software GL can stall the page). */
@@ -143,10 +149,15 @@ export const Playthrough: Story = {
       lcg().park(0, o.x + 3.9, o.z); // 3.1 m of flight and the reach of the hands; asleep (stunned) so the throw is deterministic
       lcg().teleport(A, o.x, o.z);
       faceEast(A);
+      const s0 = lcg().sfx().length;
       await a.tap("Pounce");
       await until(() => expect(lcg().state(A)).toBe("dive"), { timeout: SLOW });
       await until(() => expect(lcg().holding(A)).toBe(true), { timeout: SLOW });
       await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW }); // pops back up
+      expect(heard(s0)).toEqual(expect.arrayContaining(["whoosh", "pop"]));
+      await until(() => expect(btnText(a)).toBe("Throw"), { timeout: SLOW }); // the phone says what the button does now
+      expect(noteText(a)).toBe("Got one!");
+      expect(a.el.querySelector<HTMLElement>(".deck")!.style.getPropertyValue("--tint")).toMatch(/^#/); // the pad wears the team colour
     });
 
     await step("carry it into the coop: locked in, one point", async () => {
@@ -156,14 +167,18 @@ export const Playthrough: Story = {
       a.rest(0);
       expect(lcg().hens()[0].state).toBe("pen");
       expect(lcg().holding(A)).toBe(false);
+      expect(lcg().sfx()).toContain("ding");
+      await until(() => expect(btnText(a)).toBe("Pounce"), { timeout: SLOW });
     });
 
     await step("a pounce at nothing is a belly-flop: stuck flat for a moment, then up", async () => {
       const o = open();
       lcg().teleport(A, o.x, o.z);
       faceEast(A);
+      const s0 = lcg().sfx().length;
       await a.tap("Pounce");
       await until(() => expect(lcg().state(A)).toBe("prone"), { timeout: SLOW });
+      expect(heard(s0)).toContain("thud"); // flat on dry ground
       await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW });
       expect(lcg().holding(A)).toBe(false);
     });
@@ -177,6 +192,8 @@ export const Playthrough: Story = {
       await a.tap("Pounce");
       await until(() => expect(lcg().state(B)).toBe("down"), { timeout: SLOW });
       expect(lcg().holding(B)).toBe(false);
+      expect(noteText(b)).toBe("Tackled!");
+      expect(lcg().sfx()).toContain("thwack");
       await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW });
     });
 
@@ -239,6 +256,8 @@ export const Playthrough: Story = {
       lcg().teleport(B, -1.1, 0); // lane 0 drives toward the camera (+z)
       lcg().spawnCar(0, -3);
       await until(() => expect(lcg().state(B)).toBe("down"), { timeout: SLOW });
+      expect(noteText(b)).toBe("Run over!");
+      expect(lcg().sfx()).toContain("crash");
       await until(() => expect(lcg().state(B)).toBe("walk"), { timeout: SLOW * 2 });
     });
 
@@ -261,6 +280,7 @@ export const Playthrough: Story = {
       lcg().teleport(A, t.x + 1.3, t.z); // clear of the trunk
       lcg().bump(i, t.x + 1.3, t.z); // ...and the coconut comes down right there
       await until(() => expect(lcg().state(A)).toBe("down"), { timeout: SLOW });
+      expect(lcg().sfx()).toEqual(expect.arrayContaining(["fall", "bonk"]));
     });
 
     await step("rain fills the low spots with puddles; when it stops they turn to mud", async () => {
@@ -269,6 +289,7 @@ export const Playthrough: Story = {
       lcg().teleport(A, sp.x, sp.z);
       expect(lcg().surface(A)).toBe("dry"); // dry until it rains
       lcg().rain(true);
+      await until(() => expect(lcg().sfx()).toContain("rumble"), { timeout: SLOW }); // thunder rolls in with the rain
       await until(() => expect(sp.water).toBeGreaterThan(0.6), { timeout: SLOW * 2 });
       expect(lcg().surface(A)).toBe("puddle");
       lcg().rain(false);
@@ -285,6 +306,7 @@ export const Playthrough: Story = {
       expect(sceneOf(canvasElement).title).toMatch(/^Team Biru wins! \d+ to [01]$/); // a chicken may wander into a coop by itself
       expect(r.find((x) => x.id === A)!.detail).toMatch(/^3 caught/);
       expect(room.players.size).toBe(3);
+      expect(lcg().sfx()).toEqual(expect.arrayContaining(["horn", "fanfare"])); // a horn came with every car's warning
     });
   },
 };

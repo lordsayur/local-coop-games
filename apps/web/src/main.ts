@@ -2,6 +2,7 @@ import { games } from "./games";
 import { host } from "./host";
 import { CODE_RE, join } from "./join";
 import { phone } from "./phone";
+import { muteButton } from "./kit/sfx";
 import { themeButton } from "./theme";
 
 const app = document.querySelector<HTMLElement>("#app");
@@ -14,10 +15,10 @@ if (!app || !bar) throw new Error("Missing #app or .topbar element");
 //   #/play/<code>           phone: controller (a game id before the code is also accepted)
 //   #/join[/scan]           phone: your name, scan the QR code or type the room code
 // Every page except the phone controller shares one header (`.topbar`, in index.html): brand, back
-// link, theme switch. A game can put its title in `.crumb` and a button in `.slot`.
+// link, sound and theme switches. A game can put its title in `.crumb` and a button in `.slot`.
 let cleanup = () => {};
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-bar.querySelector("nav")!.append(themeButton());
+bar.querySelector("nav")!.append(muteButton(), themeButton()); // sound: the big screen only (CSS hides it elsewhere)
 
 function route() {
   cleanup();

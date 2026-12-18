@@ -11,7 +11,7 @@ export interface Pad {
   rest(i: number): void;
   down(label: string): void;
   up(label: string): void;
-  /** Press and release a button by its label. */
+  /** Press and release a button by its declared label (what the game named it, even while it shows another word). */
   tap(label: string, ms?: number): Promise<void>;
 }
 export interface Scene {
@@ -75,6 +75,8 @@ export function scene(game: Game, o: SceneOptions): Scene {
   Object.assign(el, { scene: s });
 
   const cleanups: Cleanup[] = [];
+  const links = new Map<string, Link>();
+  room.send = (p, d) => links.get(p.id)?.onData(d); // what the game tells a phone reaches its pad (seats here have no connection)
   const controller = (play ? game.play : (game.lobby ?? game.play)).controller;
   for (let i = 0; i < o.players; i++) {
     const p = room.addBot();
@@ -90,6 +92,7 @@ export function scene(game: Game, o: SceneOptions): Scene {
       suspend: () => {},
       close: () => {},
     };
+    links.set(p.id, link);
     const phone = document.createElement("section");
     phone.className = "play sb-phone";
     phone.dataset.keys = "";
@@ -104,7 +107,7 @@ export function scene(game: Game, o: SceneOptions): Scene {
     cleanups.push(controller(zones, link, { t: "welcome", game: game.id, index: p.index, color: p.color }));
 
     const sticks = () => [...phone.querySelectorAll<HTMLElement>(".stick")];
-    const button = (label: string) => phone.querySelector<HTMLElement>(`.pad-btn[aria-label="${label}"]`)!;
+    const button = (label: string) => phone.querySelector<HTMLElement>(`.pad-btn[data-label="${label}"]`)!; // the declared label: a game may rename it on screen
     const at = (b: HTMLElement, x: number, y: number): [number, number] => {
       const r = b.getBoundingClientRect();
       return [r.left + r.width / 2 + (x * r.width) / 2, r.top + r.height / 2 + (y * r.height) / 2];

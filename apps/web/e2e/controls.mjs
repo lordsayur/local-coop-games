@@ -25,8 +25,9 @@ try {
       document.body.innerHTML = `<div class="play"><div class="deck"><div class="zone left"></div><div class="zone mid"></div><div class="zone right"></div></div></div>`;
       const z = (n) => document.querySelector(`.zone.${n}`);
       const sent = [];
-      const stop = controls({ sticks: l.sticks, buttons: l.buttons })({ left: z("left"), mid: z("mid"), right: z("right") }, { send: (d) => sent.push(d) });
-      window.__stop = stop; window.__sent = sent;
+      const link = { send: (d) => sent.push(d) };
+      const stop = controls({ sticks: l.sticks, buttons: l.buttons })({ left: z("left"), mid: z("mid"), right: z("right") }, link);
+      window.__stop = stop; window.__sent = sent; window.__link = link;
       const count = (n) => z(n).querySelectorAll(".stick, .buttons").length;
       const rect = (n) => z(n).firstElementChild?.getBoundingClientRect().left ?? null;
       return { left: count("left"), mid: count("mid"), right: count("right"), xs: [rect("left"), rect("mid"), rect("right")] };
@@ -58,9 +59,20 @@ try {
       await page.waitForTimeout(120);
       assert.equal(await page.evaluate(() => window.__sent.at(-1).x), false, `${name}: button up`);
     }
+    if (l.buttons) {
+      // the game talks back: a new word on the button, a note, a team tint; nothing it sends is parsed as HTML
+      const fb = await page.evaluate(() => {
+        window.__link.onData({ label: { x: "Throw" }, flash: "x", note: "<i>Tackled!</i>", tint: "#3a86ff" });
+        window.__link.onData({ tint: "red; background:url(x)" }); // not a #rrggbb colour: ignored
+        const b = document.querySelector(".pad-btn");
+        return { text: b.textContent, label: b.dataset.label, note: document.querySelector(".pad-note").textContent, html: document.querySelector(".pad-note").innerHTML, tint: document.querySelector(".deck").style.getPropertyValue("--tint") };
+      });
+      assert.deepEqual(fb, { text: "Throw", label: "A", note: "<i>Tackled!</i>", html: "&lt;i&gt;Tackled!&lt;/i&gt;", tint: "#3a86ff" }, `${name}: feedback`);
+    }
     if (!l.sticks) await page.screenshot({ path: `${SHOTS}/controls-${name}.png` });
     await page.evaluate(() => window.__stop());
-    assert.equal(await page.locator(".stick, .buttons").count(), 0, `${name}: cleanup`);
+    assert.equal(await page.locator(".stick, .buttons, .pad-note").count(), 0, `${name}: cleanup`);
+    assert.equal(await page.evaluate(() => document.querySelector(".deck").style.getPropertyValue("--tint")), "", `${name}: tint cleared`);
   }
   assert.deepEqual(errors, []);
   console.log("controls ok");

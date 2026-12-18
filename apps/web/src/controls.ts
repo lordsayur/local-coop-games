@@ -20,6 +20,19 @@ export interface ButtonDef {
 export type InputState = Record<string, { x: number; y: number } | boolean>;
 
 /**
+ * What a game may tell one phone (`room.send(player, feedback)`), every part optional: `label` renames buttons by id
+ * (Pounce → Throw), `flash` blinks a button, `note` shows a word for a moment ("Tackled!"), `tint` washes the pad in a
+ * colour (your team), `buzz` vibrates for that many ms (Android only: iPhones have no vibration, the flash is the cue).
+ */
+export interface Feedback {
+  label?: Record<string, string>;
+  flash?: string;
+  note?: string;
+  tint?: string;
+  buzz?: number;
+}
+
+/**
  * A controller of sticks and buttons. Where things go is decided here, not per game, so every
  * game feels the same under the thumbs:
  *   one stick               → left
@@ -41,6 +54,7 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
       link.send({ ...state });
     };
     const put = (zone: HTMLElement, el: HTMLElement) => (zone.append(el), made.push(el));
+    const btns = new Map<string, HTMLButtonElement>();
 
     const stick = (id: string, keyboard: boolean) => {
       const base = document.createElement("div");
@@ -113,6 +127,8 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
         b.className = "pad-btn";
         b.textContent = def.label;
         b.setAttribute("aria-label", def.label);
+        b.dataset.label = def.label; // the declared name stays put when the game relabels it (tests find it by this)
+        btns.set(def.id, b);
         state[def.id] = false;
         const set = (down: boolean) => {
           state[def.id] = down;
@@ -136,12 +152,35 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
       if (buttons.length) put(zones.right, cluster());
     } else if (buttons.length) put(zones.right, cluster());
 
+    // what the game tells this phone (host data: still only ever text and a checked colour)
+    const deck = zones.mid.parentElement;
+    const note = document.createElement("b");
+    note.className = "pad-note";
+    note.setAttribute("role", "status");
+    put(zones.mid, note);
+    link.onData = (raw) => {
+      const f = raw as Feedback | null;
+      if (!f || typeof f !== "object") return;
+      if (f.label && typeof f.label === "object")
+        for (const [id, text] of Object.entries(f.label)) {
+          const b = btns.get(id);
+          if (b && typeof text === "string" && b.textContent !== text) (b.textContent = text.slice(0, 12)), b.setAttribute("aria-label", text.slice(0, 12));
+        }
+      const fb = typeof f.flash === "string" ? btns.get(f.flash) : undefined;
+      if (fb) fb.classList.remove("flash"), void fb.offsetWidth, fb.classList.add("flash"); // restart the blink
+      if (typeof f.note === "string") (note.textContent = f.note.slice(0, 24)), note.classList.remove("show"), void note.offsetWidth, note.classList.add("show");
+      if (typeof f.tint === "string" && /^#[0-9a-f]{6}$/i.test(f.tint)) deck?.style.setProperty("--tint", f.tint);
+      if (typeof f.buzz === "number" && f.buzz > 0) navigator.vibrate?.(Math.min(400, f.buzz));
+    };
+
     // ~30 Hz, only when something changed; releasing always sends the neutral state
     const timer = setInterval(() => {
       if (dirty) flush();
     }, 33);
 
     return () => {
+      link.onData = () => {};
+      deck?.style.removeProperty("--tint");
       clearInterval(timer);
       cleanups.forEach((c) => c());
       made.forEach((el) => el.remove());

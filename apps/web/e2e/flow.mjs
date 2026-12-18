@@ -1,6 +1,6 @@
 // End-to-end check of the whole game flow (same setup as join.mjs; dev server only, it uses the
-// __lcg test hook to put players on coins): names, ready, cancelled countdown, countdown, round,
-// summary, play again. Screenshots land in $SHOTS (default /tmp/e2e) for a human to look at.
+// __lcg test hook): names, ready, cancelled countdown, countdown, round,
+// pounce, a chicken in a coop, summary, play again. Screenshots land in $SHOTS (default /tmp/e2e) for a human to look at.
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
@@ -11,7 +11,7 @@ try {
   const host = await b.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
   host.on("pageerror", (e) => errors.push(e.message));
-  await host.goto(`${APP}#/host/kampong`);
+  await host.goto(`${APP}#/host/ayam-rush`);
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join");
   const url = await host.textContent(".url");
   await host.screenshot({ path: `${SHOTS}/1-lobby-empty.png` });
@@ -36,7 +36,7 @@ try {
   await host.waitForFunction(() => [...document.querySelectorAll(".players .name")].map((e) => e.textContent).join() === "Alice,<b>Bob</b>");
   assert.equal(await host.locator(".players b").count(), 0, "player name was rendered as HTML");
   assert.equal(await alice.inputValue(".name"), "Alice");
-  assert.equal(await alice.textContent("#app header .title"), "Kampong Clash", "the name must not be repeated in the header");
+  assert.equal(await alice.textContent("#app header .title"), "Ayam Rush", "the name must not be repeated in the header");
   await alice.screenshot({ path: `${SHOTS}/2-phone-lobby.png` });
   // portrait phone: the controller is covered by "turn your phone"; sideways it is not
   assert.equal(await alice.locator(".rotate").isVisible(), false, "rotate screen shown in landscape");
@@ -74,11 +74,12 @@ try {
   assert.equal(await host.locator(".panel").isVisible(), false, "join panel should hide during the round");
 
   const ids = await Promise.all(phones.map((p) => p.evaluate(() => localStorage.getItem("lcg-device"))));
-  // jump: a tap on the phone's button lifts the avatar, then gravity lands it again
-  const jumper = await alice.locator('.pad-btn[aria-label="Jump"]').boundingBox();
-  await alice.touchscreen.tap(jumper.x + jumper.width / 2, jumper.y + jumper.height / 2);
-  await host.waitForFunction((id) => window.__lcg.y(id) > 0.5, ids[0], { timeout: 8000 });
-  await host.waitForFunction((id) => window.__lcg.y(id) === 0, ids[0], { timeout: 12000 });
+  const lcg = (f, ...a) => host.evaluate(([f, a]) => window.__lcg[f](...a), [f, a]);
+  // pounce: a tap on the phone's button throws the avatar into a dive, which ends flat on the floor and then stands up
+  const btn = await alice.locator('.pad-btn[aria-label="Pounce"]').boundingBox();
+  await alice.touchscreen.tap(btn.x + btn.width / 2, btn.y + btn.height / 2);
+  await host.waitForFunction((id) => ["dive", "prone"].includes(window.__lcg.state(id)), ids[0], { timeout: 8000 });
+  await host.waitForFunction((id) => window.__lcg.state(id) === "walk", ids[0], { timeout: 12000 });
 
   // Stop game mid-round: back to the lobby, nobody ready
   await host.click(".stop");
@@ -87,60 +88,20 @@ try {
   await alice.click(".ready");
   await phones[1].click(".ready");
   await host.waitForSelector(".hud", { timeout: 60000 });
+  assert.equal(await host.locator(".hud .team").count(), 2, "one row per coop");
+  assert.equal(await host.textContent(".hud small"), "Chickens loose: 11");
 
-  const at = (id) => host.evaluate((i) => window.__lcg.pos(i), id);
-  const tele = (id, x, z, y = 0) => host.evaluate(([i, px, pz, py]) => window.__lcg.teleport(i, px, pz, py), [id, x, z, y]);
-  const coins = await host.evaluate(() => window.__lcg.coins());
-  // values: ground coins are 1, platforms hold 5s and 10s, and most coins are on the ground
-  assert.deepEqual([...new Set(coins.map((c) => c.v))].sort((x, y) => x - y), [1, 5, 10]);
-  assert.ok(coins.filter((c) => c.y === 0).every((c) => c.v === 1), "ground coins are worth 1");
-  assert.ok(coins.filter((c) => c.y > 0).every((c) => c.v >= 5), "platform coins are worth 5 or 10");
-  const n = (v) => coins.filter((c) => c.v === v).length;
-  assert.ok(n(1) > n(5) && n(5) > n(10) && n(10) >= 3 && coins.length < 60, `plenty of 1s and 5s, a few 10s, not crowded (${n(1)}/${n(5)}/${n(10)})`);
-  assert.ok(coins.filter((c) => c.v === 10).every((c) => c.y >= 1.6), "10s sit high up");
-  const total = (list) => list.reduce((n, c) => n + c.v, 0);
-
-  // A platform in the way shows the player's outline over it; open ground does not.
-  await tele(ids[1], -3, -9.8);
-  await host.waitForFunction((i) => window.__lcg.ghost(i) === true, ids[1], { timeout: 20000 });
-  await host.screenshot({ path: `${SHOTS}/5b-blocked.png` });
-  await tele(ids[1], 0, 10.8);
-  await host.waitForFunction((i) => window.__lcg.ghost(i) === false, ids[1], { timeout: 20000 });
-
-  // Pushing is the Push button, and only lands on someone in front of you. Touching alone only keeps players apart.
-  // (on a stretch of the front edge with no coin where the pair or the shoved player could pass: nobody may score by accident)
-  const x0 = Array.from({ length: 17 }, (_, k) => k - 14).find((x) => coins.every((c) => !(c.x > x - 1.3 && c.x < x + 5.5 && Math.abs(c.z - 10.8) < 1.3)));
-  assert.notEqual(x0, undefined, "no clear stretch for the push test");
-  await tele(ids[0], x0, 10.8);
-  await tele(ids[1], x0 + 0.6, 10.8);
-  await host.waitForFunction(([i, x]) => Math.abs(window.__lcg.pos(i)[0] - x) < 0.2, [ids[1], x0 + 0.8], { timeout: 20000 }).catch(async () => {
-    throw new Error(`touching without pushing must only separate, half each: x0 ${x0} now ${JSON.stringify(await host.evaluate((ids) => ids.map((i) => window.__lcg.pos(i)), ids))}`);
-  });
-  const before = (await at(ids[1]))[0];
-  await host.evaluate((i) => (window.__lcg.face(i, -Math.PI / 2), window.__lcg.hit(i)), ids[0]); // facing away: a whiff
-  await host.waitForTimeout(600);
-  assert.ok(Math.abs((await at(ids[1]))[0] - before) < 0.2, "a push away from them must not land");
-  await host.waitForTimeout(1000); // cooldown
-  await host.evaluate((i) => (window.__lcg.face(i, Math.PI / 2), window.__lcg.hit(i)), ids[0]);
-  // (software rendering runs few frames a second, so wait for the result instead of a fixed time)
-  await host.waitForFunction(([i, x]) => window.__lcg.pos(i)[0] - x > 1.5, [ids[1], before], { timeout: 15000, polling: 200 });
-  await host.screenshot({ path: `${SHOTS}/5c-push.png` });
-
-  // Alice takes the first 16 coins, Bob the rest
-  const A = total(coins.slice(0, 16));
-  const B = total(coins.slice(16));
-  assert.notEqual(A, B);
-  for (const [i, c] of coins.entries()) {
-    await tele(ids[i < 16 ? 0 : 1], c.x, c.z, c.y);
-    await host.waitForFunction((n) => document.querySelector(".hud small")?.textContent === `Coins left: ${n}`, coins.length - i - 1, { timeout: 20000 }).catch(async (e) => {
-      const info = await host.evaluate((ids) => ({ left: document.querySelector('.hud small')?.textContent, pos: ids.map((i) => window.__lcg.pos(i)) }), ids);
-      throw new Error(`coin ${i} ${JSON.stringify(c)} was not collected: ${JSON.stringify(info)} ${e.message}`);
-    });
-  }
+  // Alice (seat 0, team Mint, west) walks a chicken into her coop: it is locked in and scores
+  await lcg("give", ids[0], 0);
+  await lcg("teleport", ids[0], -5.6, -6.2);
+  await host.waitForFunction(() => document.querySelector(".hud small")?.textContent === "Chickens loose: 10");
+  assert.deepEqual(await lcg("score"), [1, 0]);
+  await host.screenshot({ path: `${SHOTS}/5b-coop.png` });
+  assert.equal(await host.locator(".over").isVisible(), false, "the round must not end while chickens and time remain");
+  await host.evaluate(() => window.__lcg.warp(200));
   await host.waitForSelector(".over:not([hidden])");
-  const rank = A > B ? [["Alice", A], ["<b>Bob</b>", B]] : [["<b>Bob</b>", B], ["Alice", A]];
-  assert.equal(await host.textContent(".summary h2"), `${rank[0][0] === "Alice" ? "Alice" : "<b>Bob</b>"} wins!`);
-  assert.deepEqual(await host.$$eval(".summary li", (l) => l.map((x) => x.textContent)), rank.map(([n, v]) => `${n}${v} pts`));
+  assert.equal(await host.textContent(".summary h2"), "Team Mint wins! 1 to 0");
+  assert.match((await host.$$eval(".summary li", (l) => l.map((x) => x.textContent)))[0], /^Alice1 caught/);
   await alice.waitForFunction(() => document.querySelector(".note")?.textContent?.startsWith("Game over"));
   await host.screenshot({ path: `${SHOTS}/6-summary.png` });
   // the name stays editable after the game; Ready does not
@@ -153,37 +114,8 @@ try {
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "0/2 ready");
   await alice.waitForFunction(() => document.querySelector(".ready")?.textContent === "Ready");
   assert.equal(await alice.inputValue(".name"), "Alice");
-
-  // teams: pick the mode (it is remembered), alternate players into Cyan and Magenta, the team total decides
-  await host.click('.mode[data-mode="teams"]');
-  assert.equal(await host.getAttribute('.mode[data-mode="teams"]', "aria-checked"), "true");
-  await alice.click(".ready");
-  await phones[1].click(".ready");
-  await host.waitForSelector(".hud", { timeout: 60000 });
-  assert.equal(await host.locator(".hud .team").count(), 2);
-  await host.screenshot({ path: `${SHOTS}/7-teams.png` });
-  // team round, ended by the clock: take 20 coins, then fast-forward past the 2 minutes
-  const tc = await host.evaluate(() => window.__lcg.coins());
-  const tA = total(tc.slice(0, 12));
-  const tB = total(tc.slice(12, 20));
-  assert.notEqual(tA, tB);
-  for (const [i, c] of tc.slice(0, 20).entries()) {
-    await host.evaluate(([id, x, z, y]) => window.__lcg.teleport(id, x, z, y), [ids[i < 12 ? 0 : 1], c.x, c.z, c.y]);
-    await host.waitForFunction((n) => document.querySelector(".hud small")?.textContent === `Coins left: ${n}`, tc.length - i - 1, { timeout: 20000 });
-  }
-  assert.equal(await host.locator(".over").isVisible(), false, "the round must not end while coins and time remain");
-  await host.evaluate(() => window.__lcg.warp(50)); // about 52 s in: the sun is going down
-  await host.waitForTimeout(500);
-  await host.screenshot({ path: `${SHOTS}/7a-dusk.png` });
-  await host.evaluate(() => window.__lcg.warp(30)); // 80 s in: night, the moon is up
-  await host.waitForTimeout(500);
-  await host.screenshot({ path: `${SHOTS}/7b-night.png` });
-  await host.evaluate(() => window.__lcg.warp(61));
-  await host.waitForSelector(".over:not([hidden])");
-  assert.equal(await host.textContent(".summary h2"), tA > tB ? `Team Cyan wins! ${tA} to ${tB}` : `Team Magenta wins! ${tB} to ${tA}`);
-  await host.screenshot({ path: `${SHOTS}/8-team-summary.png` });
   assert.deepEqual(errors, []);
-  console.log("ok: names, ready, cancel, countdown, push, overlay, coin values, summary, time limit, play again, teams");
+  console.log("ok: names, ready, cancel, countdown, pounce, coop, summary, time limit, play again");
 } finally {
   await b.close();
 }

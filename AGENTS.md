@@ -21,7 +21,7 @@ exists.
   view (own layout). Add a game: new file in `games/`, add it to `games`; the home page lists it. Keep heavy
   big-screen code (three.js…) in a separate `<game>-host.ts` loaded with `lazyHost` (`games/lazy.ts`),
   so phones, which only need the controller, do not download it (`coin-clash.ts` is the example;
-  `kampong.ts` is the other game). A game may declare `modes` (e.g. free for all / teams): the host shell shows the
+  `ayam-rush.ts` is the other game). A game may declare `modes` (e.g. free for all / teams): the host shell shows the
   picker while players gather and passes the pick to `host()` as `opts.mode`; `finish(results, title?)`
   takes an optional summary headline.
 - `apps/web/src/controls.ts` — controller kit. A game's `controller` is `controls({ sticks?, buttons? })`
@@ -47,7 +47,7 @@ exists.
   brand, "All games", "Join with phone", theme switch; a game puts its title in `.crumb` and Stop in `.slot`.
   Themes: `theme.ts` + CSS variables (`:root[data-theme="light"]`), dark default, saved as `lcg-theme`. Style: chunky
   "toy block" buttons (hard under-shadow) on a faceted low-poly backdrop. 3D games: smooth-shaded low poly with gradient
-  colour; Kampong Clash's models come from Blender (see below), repeats are instanced, and the look recolours on the `themechange` event. Light it like a real scene: ACES tone
+  colour; the old kampong models come from Blender (see below), repeats are instanced, and the look recolours on the `themechange` event. Light it like a real scene: ACES tone
   mapping, image-based light (RoomEnvironment), soft shadows, a little bloom. Vertex colours are sRGB: convert them.
 - Theme for every game (a game may override it): Brunei kampong, in the spirit of Upin & Ipin. Wooden stilt-style houses
   with tiled roofs, a garage, a balai (open hut), palms, warm lamps and fireflies at night.
@@ -61,28 +61,14 @@ exists.
   the ground, slow in the air: a jump commits). Push lands only in front and never on a teammate; a hit knocks you back ~0.8 m, a miss lunges
   you ~1.2 m, and both leave you off balance for a moment. A fall of 2.5 m or more dizzies you for 1.2 s. 120 s round (noon to midnight: sunset at 60 s), ends at
   0:00 or when the last coin goes. The field is a raised diorama base (grass cap on an earth slab, 40x30, instanced grass tufts); the stage floor sits 4 m below. Physics steps in 0.02 s substeps (the stage allows 0.25 s frames, so game time keeps up down to 4 fps). Dev-only `window.__lcg` hooks (`ids`, `pos`, `teleport`...) drive the `Playthrough` story, whose waits fail only after both their timeout and 120 frames (software GL can stall the page longer than a timeout). Checks: `e2e/coin-map.mjs` (every coin reachable, vault needs the bridge).
-- Kampong Clash (`games/kampong*.ts`, id `kampong`): the first Coin Clash, kept whole for a game of its own (owner, 2026-12-18). A Brunei kampong compound in 38x24. `kampong-map.ts` is the level as data plus pure maths
-  (platform blocks, roof volumes, props, `floorAt`, `hides`, coin spots); `kampong-art.ts` loads the Blender models (`public/models/*.glb`)
-  and builds the smooth terrain, shader water with foam, fence and plant scatter; `kampong-host.ts` renders and runs it (the models load
-  async, the round does not wait). Scale: 1 m, a person 1.8 m. The Rumah Melayu (8x7, floor 0.8 up on stilts, serambi in front) is a solid
-  mass plus a walkable serambi; roofs are steep and NOT walkable (`ROOFS` only feeds `hides`, so a player under a roof still gets the
-  outline). Tiers rise 0.8 (a jump rises 1.84): serambi, pondok (stall) deck, pickup bed 0.95 -> cab 1.7, boat, then stacks of real 0.8 m
-  crates (each `crate` block is tiled with crate models) up to the water-tower deck and the crate top at 3.2. Coin value: ground 1, easy
-  platforms 5, the few hard spots (cab, tower, top crate) 10. No rope bridges any more. Movable props (takraw balls, barrels, boxes,
-  chickens that flee) are circles with mass: players shove them by walking, Push throws them. Controls: stick + Jump + Push. Push is a hand
-  shoved forward: it lands only within 1.8 m and in front (you face where you last steered), and throws the victim ~3.7 m, enough to leave
-  a platform; 0.8 s cooldown on the wall clock. Players are solid but walking into someone does not shove. A round is 120 s (day for 60,
-  night for 60: one light plays sun then moon, and the clock dial shows both); it ends at 0:00 or when the last coin goes. Score is points,
-  not coins. Effects: instanced particles (jump dust, landing dust/ring/camera thump, push sparks, pickup sparks, floating "+5"). Coins
-  stand upright and spin on their own axis. Camera tilts 0.7 rad. Dev-only `window.__lcg` hooks (teleport, input, hit, face, warp, ghost...)
-  drive `e2e/flow.mjs`.
+- Ayam Rush (`games/ayam*.ts`, id `ayam-rush`; was Kampong Clash, whose coin gameplay and Blender-model code were removed 2026-12-18, see git history): a team chicken-catching game on a kampong street, 34x22. Two neighbours either side of a road along z: team 0 west, team 1 east (seat parity), the east side is the west turned half way round (`e2e/ayam-map.mjs` checks it). Each side has a house (concrete ground floor, timber upper floor, veranda, tile roof, from boxes in `ayam-art.ts`), a coop with a gate toward the road, a parked car, a clothesline of swaying shirts, three coconut palms and crates/barrels/bushes, all solid. `ayam-map.ts` is the level as data plus pure maths (`BOXES`, `DISCS`, `PENS`, `walls`, `makeField(seed)`, `grip`, `rockAt`, `carHits`); `ayam-art.ts` the models; `ayam-host.ts` the round. Rules: eleven loose chickens (flee from players, dodge a diving hand with a hop, react a little late); stick + one button, Pounce: a flying belly-flop forward (3.1 m, arms out, legs kicking), and the hands (0.95 m ahead of where you land, 0.8 m wide) catch a chicken only at touch-down; a miss leaves you flat for 0.95 s. Carry it (slower) into a coop: a chicken inside any coop is locked there and counts for that coop (also if it wanders in, or you throw it: the button throws while you carry). Round ends at 0:00 (2.5 min) or when none is loose; the bigger coop wins. Hazards: cars every 2-4 s in two lanes (a red warning shows where one enters; a hit flings you, drops the chicken, stuns chickens); coconuts (bump a trunk, a red mark swells, the coconut bonks a player or stuns a chicken); a random field each round of puddles (x0.72 speed), mud (x0.45, slides, short dive) and rocks of every size (run into one at speed or land on it: you fall and drop what you carry). Dev-only `window.__lcg` hooks (`park`, `give`, `pounce`, `spawnCar`, `bump`...) drive `stories/ayam-rush` Playthrough and `e2e/flow.mjs`. Storybook: `npm run storybook:ayam-rush -w @local-coop-games/web` (port 6007); its tunnel host `ayam-rush-storybook.lordsayur.fyi` still needs `cloudflared tunnel route dns` on the host.
 - Models (`tools/blender/`): Python that runs inside Blender (MCP `execute_blender_code`, or `blender -b -P`):
   `exec(open("tools/blender/build_all.py").read())` rebuilds and exports every `.glb`. `lib.py` is the builder (1 unit = 1 m, front = -Y,
   one mesh per model, a shared vertical gradient palette atlas `palette.png` where each colour is a dark->light band picked by UV, bevel 0.03
   only on pieces thicker than 9 cm, smooth shading + weighted normals, a separate "glow" material that the host lights at night);
   `houses.py` (rumah, bangsal, pondok, Kampong Ayer houses, titi walkway), `props.py` (perahu, pickup, crate, tower, baskets, jars, fence,
   lamp post), `nature.py` (palm, banana, fern, hibiscus bush). Rule: render front, 3/4 and top views and look before exporting. Models and
-  the level data must agree: if a footprint or height changes, change `kampong-map.ts` and `e2e/map.mjs` too. The game draws foliage
+  no game uses these models now (Ayam Rush builds its own from boxes). The game draws foliage
   double sided (`atlasDS`); the atlas has no mipmaps (8 px bands would bleed). three 0.187 has no PCFSoftShadowMap (it falls back to PCF).
 - Routes are hash-based (`#/`, `#/host/<game>`, `#/play/<code>`, `#/join[/scan]`) so any
   static host works. `join.ts` is the phone's front door (name, in-page camera scan with
@@ -98,7 +84,7 @@ exists.
 - Checks (Playwright; header of each lists setup): `e2e/join.mjs` (join, move, drop),
   `e2e/session.mjs` (rejoin keeps seat, host reload keeps code and positions, new session),
   `e2e/flow.mjs` (names, ready, countdown, push, overlay, coin values, time limit, summary, play again; dev server only),
-  `e2e/map.mjs` (Kampong Clash level data) and `e2e/coin-map.mjs` (Coin Clash level data); no browser, Node 22.18+ (or `--experimental-strip-types`),
+  `e2e/ayam-map.mjs` (Ayam Rush level data) and `e2e/coin-map.mjs` (Coin Clash level data); no browser, Node 22.18+ (or `--experimental-strip-types`),
   `e2e/controls.mjs` (stick/button placement and input), `e2e/scan.mjs` (typing, saved name, fake-camera scan, scan again after a session, manifest,
   offline reload). Run from the repo root with `npm i --no-save playwright` done.
   Screenshots matter: layout bugs do not fail these, so look at `flow.mjs`'s output.

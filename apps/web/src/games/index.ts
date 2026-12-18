@@ -1,7 +1,7 @@
 import type { InputState, Zones } from "../controls";
 import type { Link, Room, Welcome } from "../net";
 import { coinClash } from "./coin-clash";
-import { kampong } from "./kampong";
+import { ayamRush } from "./ayam-rush";
 
 export type Cleanup = () => void;
 export type { InputState, Zones };
@@ -51,4 +51,4 @@ export interface Game {
   };
 }
 
-export const games: Game[] = [coinClash, kampong];
+export const games: Game[] = [coinClash, ayamRush];

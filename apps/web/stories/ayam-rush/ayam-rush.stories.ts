@@ -1,0 +1,180 @@
+import type { Meta, StoryObj } from "@storybook/html-vite";
+import { expect, waitFor } from "storybook/test";
+import { clear } from "../../src/games/ayam-map";
+import { ayamRush } from "../../src/games/ayam-rush";
+import { scene, sceneOf, type SceneOptions } from "../harness";
+
+const meta: Meta<SceneOptions> = {
+  title: "Ayam Rush",
+  render: (args) => scene(ayamRush, args).el,
+  args: { players: 4, phase: "play" },
+  argTypes: {
+    players: { control: { type: "range", min: 1, max: 8 } },
+    phase: { control: "inline-radio", options: ["lobby", "play"] },
+  },
+};
+export default meta;
+type Story = StoryObj<SceneOptions>;
+
+/** A round with four players (two a side). Drag a phone's stick, or click a phone and use WASD; Pounce is the button. */
+export const Round: Story = {};
+/** The pre-game street: practise the pounce, dodge a car. Chickens put in a coop come out again. */
+export const Lobby: Story = { args: { phase: "lobby" } };
+/** The most players the game takes. */
+export const FullStreet: Story = { args: { players: 8 } };
+
+type Hooks = {
+  pos(id: string): [number, number, number];
+  state(id: string): string;
+  holding(id: string): boolean;
+  teleport(id: string, x: number, z: number): void;
+  face(id: string, ry: number): void;
+  surface(id: string): string;
+  hens(): { x: number; z: number; y: number; state: string; team: number }[];
+  park(i: number, x: number, z: number): void;
+  give(id: string, i: number): void;
+  field(): { puddles: P[]; mud: P[]; rocks: P[] };
+  score(): number[];
+  spawnCar(lane: number, z: number): void;
+  trees(): { x: number; z: number; nuts: number }[];
+  bump(i: number): void;
+  nuts(): { x: number; z: number; y: number; landed: boolean }[];
+  warp(sec: number): void;
+};
+type P = { x: number; z: number; r: number };
+const lcg = () => (window as unknown as { __lcg: Hooks }).__lcg;
+// a software-rendered headless browser draws only a few frames a second, and the game's time slows with it
+const SLOW = 15000;
+/** waitFor, but on the game's clock: it fails only after `timeout` ms AND 120 drawn frames (software GL can stall the page). */
+const until = async (check: () => void, { timeout }: { timeout: number }) => {
+  const t0 = performance.now();
+  for (let n = 0; ; n++) {
+    try {
+      return check();
+    } catch (e) {
+      if (n >= 120 && performance.now() - t0 > timeout) throw e;
+    }
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+};
+
+/**
+ * One long run, as the players would: walk, pounce on a chicken and carry it into the coop, miss, throw one over
+ * the fence, get run over by a car, trip on a rock, take a coconut on the head, slow down in mud and water, and
+ * read the summary. Movement and buttons go through the phones; the hooks only set the scene between steps.
+ */
+export const Playthrough: Story = {
+  args: { players: 3 },
+  play: async ({ canvasElement, step }) => {
+    const { pads, room } = sceneOf(canvasElement);
+    const [a, b] = pads;
+    await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 }); // the street loads on demand
+    const A = a.player.id;
+    const B = b.player.id;
+    const pen = { x: -6.2, z: -6.2 }; // team 0's coop (A is seat 0), gate toward +x
+    // a patch of dry, open ground in A's yard for a 4 m run east; the field is random, so if none is left, the story sweeps the way clear
+    const open = () => {
+      const f = lcg().field();
+      const near = (x: number, z: number) => (p: P) => [0, 2, 4].some((dx) => Math.hypot(p.x - x - dx, p.z - z) < p.r + 0.7);
+      for (let z = 8; z >= -1; z -= 0.5)
+        for (let x = -9.5; x <= -6.5; x += 0.5)
+          if ([0, 2, 4].every((dx) => clear(x + dx, z, 0.8)) && ![...f.puddles, ...f.mud, ...f.rocks].some(near(x, z))) return { x, z };
+      for (const k of ["puddles", "mud", "rocks"] as const) f[k] = f[k].filter((p) => !near(-8, 7)(p));
+      return { x: -8, z: 7 };
+    };
+    const faceEast = (id: string) => lcg().face(id, Math.PI / 2);
+
+    await step("walk with the stick", async () => {
+      const o = open();
+      lcg().teleport(A, o.x, o.z);
+      a.stick(0, 1, 0);
+      await until(() => expect(lcg().pos(A)[0]).toBeGreaterThan(o.x + 1.5), { timeout: SLOW });
+      a.rest(0);
+    });
+
+    await step("pounce on a chicken: hands first, caught on landing", async () => {
+      const o = open();
+      lcg().park(0, o.x + 3.9, o.z); // 3.1 m of flight and the reach of the hands; asleep (stunned) so the throw is deterministic
+      lcg().teleport(A, o.x, o.z);
+      faceEast(A);
+      await a.tap("Pounce");
+      await until(() => expect(lcg().state(A)).toBe("dive"), { timeout: SLOW });
+      await until(() => expect(lcg().holding(A)).toBe(true), { timeout: SLOW });
+      await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW }); // pops back up
+    });
+
+    await step("carry it into the coop: locked in, one point", async () => {
+      lcg().teleport(A, pen.x + 3.4, pen.z);
+      a.stick(0, -1, 0); // west, through the gate
+      await until(() => expect(lcg().score()[0]).toBe(1), { timeout: SLOW });
+      a.rest(0);
+      expect(lcg().hens()[0].state).toBe("pen");
+      expect(lcg().holding(A)).toBe(false);
+    });
+
+    await step("a pounce at nothing is a belly-flop: stuck flat for a moment, then up", async () => {
+      const o = open();
+      lcg().teleport(A, o.x, o.z);
+      faceEast(A);
+      await a.tap("Pounce");
+      await until(() => expect(lcg().state(A)).toBe("prone"), { timeout: SLOW });
+      await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW });
+      expect(lcg().holding(A)).toBe(false);
+    });
+
+    await step("throw a chicken over the fence into the coop", async () => {
+      lcg().give(A, 1);
+      lcg().teleport(A, pen.x + 4.4, pen.z);
+      lcg().face(A, -Math.PI / 2); // west, at the coop
+      await a.tap("Pounce"); // holding a chicken, the same button throws it
+      await until(() => expect(lcg().score()[0]).toBe(2), { timeout: SLOW });
+    });
+
+    await step("a car runs a player over: flung, dazed, flat", async () => {
+      lcg().teleport(B, -1.1, 0); // lane 0 drives toward the camera (+z)
+      lcg().spawnCar(0, -3);
+      await until(() => expect(lcg().state(B)).toBe("down"), { timeout: SLOW });
+      await until(() => expect(lcg().state(B)).toBe("walk"), { timeout: SLOW * 2 });
+    });
+
+    await step("run into a rock: you fall, and drop what you carry", async () => {
+      const r = lcg().field().rocks[0];
+      lcg().teleport(A, r.x - 2.4, r.z);
+      lcg().give(A, 2);
+      faceEast(A);
+      a.stick(0, 1, 0);
+      await until(() => expect(lcg().state(A)).toBe("down"), { timeout: SLOW });
+      a.rest(0);
+      expect(lcg().holding(A)).toBe(false);
+    });
+
+    await step("bump a coconut tree: a coconut falls and bonks the one under it", async () => {
+      const i = 0;
+      const t = lcg().trees()[i];
+      lcg().teleport(B, t.x + 5, t.z + 5);
+      lcg().bump(i);
+      await until(() => expect(lcg().nuts().length).toBeGreaterThan(0), { timeout: SLOW });
+      const n = lcg().nuts()[0];
+      lcg().teleport(A, n.x, n.z);
+      await until(() => expect(lcg().state(A)).toBe("down"), { timeout: SLOW });
+    });
+
+    await step("mud and water slow you down", async () => {
+      const f = lcg().field();
+      lcg().teleport(A, f.mud[0].x, f.mud[0].z);
+      expect(lcg().surface(A)).toBe("mud");
+      lcg().teleport(A, f.puddles[0].x, f.puddles[0].z);
+      expect(lcg().surface(A)).toBe("puddle");
+    });
+
+    await step("time runs out: the summary lists everyone and names a winning coop", async () => {
+      lcg().warp(300);
+      await until(() => expect(sceneOf(canvasElement).results).toBeDefined(), { timeout: SLOW });
+      const r = sceneOf(canvasElement).results!;
+      expect(r).toHaveLength(3);
+      expect(sceneOf(canvasElement).title).toBe("Team Mint wins! 2 to 0");
+      expect(r.find((x) => x.id === A)!.detail).toMatch(/^2 caught/);
+      expect(room.players.size).toBe(3);
+    });
+  },
+};

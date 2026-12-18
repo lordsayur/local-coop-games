@@ -1,0 +1,1019 @@
+import * as THREE from "three";
+import type { InputState } from "../controls";
+import { loadKit, clay, tone, type KitName } from "../kit";
+import { buddy, type Buddy } from "../kit/buddy";
+import { Particles } from "../kit/particles";
+import { stage } from "../kit/stage";
+import type { Player, Room } from "../net";
+import { TEAM_COLORS, TEAM_NAMES, base, car as makeCar, chicken, coop, house, patches, shirt, type Hen as HenModel } from "./ayam-art";
+import {
+  CAR, DISCS, HALF_D, HALF_W, HEN_R, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, clear, grip, inPen, makeField, penRect, rockAt, walls,
+  type Disc, type Rock,
+} from "./ayam-map";
+import type { Cleanup, Finish, Options } from "./index";
+
+const SPEED = 5.8;
+const CARRY = 0.8; // a chicken in your arms slows you
+const GRIP = 26;
+const GRAVITY = 22;
+const DIVE_UP = 6.4; // a 0.6 s flight...
+const DIVE_V = 5.2; // ...about 3.1 m long, hands first
+const REACH = 0.95; // where the hands touch down, in front of you...
+const HAND = 0.8; // ...and how far from there a chicken still counts
+const PRONE_MISS = 0.95;
+const PRONE_HIT = 0.35;
+const FLEE = 3.6;
+const ROUND = 150;
+const CHICKENS = 11; // odd, so a finished round has a winner
+const TILT = 0.7;
+const DECAY = 6;
+
+const MISS = ["Aduh!", "Oops!", "Alamak!", "Boing!", "Splat!", "Adoi!"];
+const GOT = ["Dapat!", "Gotcha!", "Kena!", "Yay!"];
+
+type Mode = "walk" | "dive" | "prone" | "down";
+interface Avatar {
+  mesh: THREE.Group;
+  fig: Buddy;
+  shadow: THREE.Mesh;
+  ix: number;
+  iz: number;
+  vx: number;
+  vz: number;
+  kx: number;
+  kz: number;
+  vy: number;
+  air: boolean;
+  state: Mode;
+  st: number; // seconds left in prone / down
+  want: boolean; // the button, latched until a frame uses it
+  hold?: Chick;
+  team: number;
+  catches: number;
+  tilt: number;
+  squash: number;
+  walk: number;
+  spin: number;
+  hurt: number; // grace after a car, so one car is one hit
+  punch: number; // a throw's arm swing
+  splash: number;
+}
+interface Chick {
+  m: HenModel;
+  x: number;
+  z: number;
+  y: number;
+  vy: number;
+  kx: number;
+  kz: number;
+  dir: number;
+  think: number;
+  idle: boolean;
+  side: number;
+  blocked: number;
+  hop: number;
+  stun: number;
+  state: "loose" | "held" | "pen";
+  holder?: Avatar;
+  team: number;
+  release: number; // lobby only: when a chicken in the coop is let out again
+  peck: number;
+  by?: Avatar; // who threw it: they get the credit if it lands in a coop
+}
+interface Car {
+  g: THREE.Group;
+  lane: number;
+  dir: number;
+  z: number;
+  v: number;
+}
+interface Nut {
+  m: THREE.Mesh;
+  mark: THREE.Mesh;
+  x: number;
+  z: number;
+  y: number;
+  vy: number;
+  landed: boolean;
+  age: number;
+}
+interface Tree {
+  disc: Disc;
+  obj?: THREE.Object3D;
+  nuts: number;
+  cd: number;
+  sway: number;
+  regrow: number;
+}
+
+const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
+const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+/**
+ * The street. With no `finish` it is the lobby: roam, dive at chickens, dodge cars; chickens put in a coop are let out
+ * again after a few seconds. With `finish` it is a round: eleven chickens loose, two teams (seat order: even / odd),
+ * 2.5 minutes; `finish` is called once, when the last chicken is in a coop or at 0:00.
+ */
+export function arena(root: HTMLElement, room: Room, finish: Finish | undefined, _opts: Options): Cleanup {
+  const st = stage(root);
+  const { scene, camera } = st;
+  const fx = new Particles(scene);
+  const field = makeField((Math.random() * 1e9) | 0);
+  let gone = false;
+  let over = false;
+
+  // --- the set ---
+  base(scene);
+  st.ground.position.y = -4;
+  patches(scene, field);
+  TEAM_COLORS.forEach((c, t) => {
+    const h = house(c);
+    h.position.set(t ? 13.2 : -13.2, 0, 0);
+    h.rotation.y = t ? -Math.PI / 2 : Math.PI / 2;
+    const k = coop(t);
+    k.position.set(PENS[t].x, 0, PENS[t].z);
+    const p = makeCar(t ? 0xf0a73a : 0x7fb8d8);
+    p.position.set(PARKED_CARS[t].x, 0, PARKED_CARS[t].z);
+    p.rotation.y = t ? Math.PI : 0;
+    scene.add(h, k, p);
+  });
+
+  // the washing: a line between two posts, shirts that sway in the breeze and flap harder when someone brushes past
+  const shirts: { p: THREE.Group; x: number; z: number; flutter: number; phase: number }[] = [];
+  LINES.forEach((l) => {
+    const rope = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(l.x1 - l.x0), 0.025, 0.025), clay(0xeee6d4, { bump: 0 }));
+    rope.position.set((l.x0 + l.x1) / 2, 2.0, l.z);
+    scene.add(rope);
+    const N = 6;
+    for (let i = 0; i < N; i++) {
+      const p = shirt([0xf2727a, 0x5fd6a4, 0xffd661, 0x7fb8d8, 0xc9b6f2, 0xfff3df][(i * 5 + (l.x0 < 0 ? 0 : 3)) % 6]);
+      const x = l.x0 + ((i + 0.5) / N) * (l.x1 - l.x0);
+      p.position.set(x, 2.0, l.z);
+      scene.add(p);
+      shirts.push({ p, x, z: l.z, flutter: 0, phase: i * 1.7 });
+    }
+  });
+
+  // the kit loads a moment after the field is up; the round does not wait
+  const trees: Tree[] = DISCS.filter((d) => d.kind === "tree").map((disc) => ({ disc, nuts: 3, cd: 0, sway: 0, regrow: 0 }));
+  const kit = loadKit();
+  kit
+    .then((k) => {
+      if (gone) return;
+      const place = (x: number, z: number, ry = 0) => new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, z);
+      const by = (kind: Disc["kind"]) => DISCS.filter((d) => d.kind === kind);
+      for (const t of trees) {
+        t.obj = k.make("tree");
+        t.obj.position.set(t.disc.x, 0, t.disc.z);
+        t.obj.rotation.y = t.disc.x * 3;
+        scene.add(t.obj);
+      }
+      const many = (name: KitName, list: Disc[], s = 1) => scene.add(k.many(name, list.map((d, i) => place(d.x, d.z, i * 1.9).scale(new THREE.Vector3(s, s, s)))));
+      many("crate", by("crate"));
+      many("barrel", by("barrel"));
+      many("bush", by("bush"), 1.3);
+      many("lantern", by("lantern"));
+      // a fence along the far edges, trees and rocks beyond it: the street is a diorama, but a lived-in one
+      const fence: THREE.Matrix4[] = [];
+      for (let x = -HALF_W + 0.95; x < HALF_W; x += 1.9) if (Math.abs(x) > 3) for (const z of [-HALF_D - 0.3, HALF_D + 0.3]) fence.push(place(x, z));
+      for (let z = -HALF_D + 0.95; z < HALF_D; z += 1.9) for (const x of [-HALF_W - 0.3, HALF_W + 0.3]) fence.push(place(x, z, Math.PI / 2));
+      scene.add(k.many("fence", fence));
+      const around: [KitName, number, number][] = [
+        ["tree", -18.5, -9.5], ["tree", 18.6, 8.5], ["tree", -18.4, 2], ["tree", 18.5, -3], ["tree", -9, -13], ["tree", 9.5, 13], ["tree", -14, 13.2], ["tree", 14, -13.2],
+        ["bush", -18.5, 8], ["bush", 18.5, -8], ["bush", -6, 13], ["bush", 6, -13], ["rock", -17.5, -12], ["rock", 17.5, 12], ["rock", 12, -13.6], ["rock", -12, 13.6],
+      ];
+      for (const n of ["tree", "bush", "rock"] as const) scene.add(k.many(n, around.flatMap(([m, x, z], i) => (m === n ? [place(x, z, i * 1.7)] : []))));
+    })
+    .catch((e) => console.error("kit failed to load", e));
+
+  // --- effects: rings, floating words, shake ---
+  const v3 = new THREE.Vector3();
+  const burst = (x: number, y: number, z: number, color: number, o: Parameters<Particles["burst"]>[2]) => fx.burst(v3.set(x, y, z), tone(color), o);
+  const rings: { m: THREE.Mesh; age: number; max: number; r: number }[] = [];
+  const ring = (x: number, y: number, z: number, color: number, r: number) => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: tone(color), transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, y + 0.08, z);
+    scene.add(m);
+    rings.push({ m, age: 0, max: 0.45, r });
+  };
+  let shake = 0;
+  const pop = (x: number, y: number, z: number, text: string, color: string) => {
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    const el = document.createElement("b");
+    el.className = "pop";
+    el.textContent = text;
+    el.style.cssText = `left:${(v.x * 0.5 + 0.5) * root.clientWidth}px;top:${(-v.y * 0.5 + 0.5) * root.clientHeight}px;color:${color}`;
+    el.addEventListener("animationend", () => el.remove());
+    root.append(el);
+  };
+  const FEATHER = [0xfff3df, 0xc58a55, 0xf2d9a4];
+
+  // --- players ---
+  type Saved = Record<string, [number, number]>;
+  const saved: Saved = finish ? {} : ((room.state as { pos?: Saved } | undefined)?.pos ?? {});
+  const avatars = new Map<string, Avatar>();
+  const add = (p: Player) => {
+    if (avatars.has(p.id) || (finish && !p.inRound)) return; // late joiners wait for the next round
+    const n = avatars.size;
+    const team = n % 2;
+    const fig = buddy(p.color, TEAM_COLORS[team]);
+    const g = fig.root;
+    const was = saved[p.id];
+    const k = Math.floor(n / 2) % 4;
+    if (Array.isArray(was) && was.every(Number.isFinite)) g.position.set(was[0], 0, was[1]);
+    else g.position.set(team ? 5.6 : -5.6, 0, (team ? -1 : 1) * (0.2 + 1.3 * k)); // each team in its own yard, by the road
+    g.rotation.y = team ? -Math.PI / 2 : Math.PI / 2; // facing the road
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(RADIUS, 24), new THREE.MeshBasicMaterial({ color: 0x2e2530, transparent: true, opacity: 0.2, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2;
+    const r = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 28), new THREE.MeshBasicMaterial({ color: tone(TEAM_COLORS[team]), side: THREE.DoubleSide }));
+    r.position.z = 0.01;
+    shadow.add(r);
+    scene.add(g, shadow);
+    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: false, team, catches: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0 });
+  };
+  for (const p of room.players.values()) add(p);
+  room.onJoin = add;
+  room.onInput = (p, d) => {
+    const a = avatars.get(p.id);
+    const s = d as InputState | null;
+    if (a && s?.pounce === true) a.want = true; // latched: press and release can arrive within one frame
+    const stick = s?.move; // null = phone dropped: stand still
+    const v = (typeof stick === "object" ? stick : { x: 0, y: 0 }) as { x?: number; y?: number };
+    if (!a || typeof v.x !== "number" || typeof v.y !== "number") return;
+    const len = Math.hypot(v.x, v.y);
+    const k = over ? 0 : len > 1 ? 1 / len : 1; // clamp untrusted input to unit length
+    a.ix = v.x * k;
+    a.iz = v.y * k;
+  };
+
+  // --- chickens ---
+  const hens: Chick[] = [];
+  const addHen = (x: number, z: number) => {
+    const m = chicken(hens.length);
+    m.root.position.set(x, 0, z);
+    m.root.scale.setScalar(1.6); // a toy-sized chicken: easy to see from the big screen
+    m.root.traverse((o) => o instanceof THREE.Mesh && (o.castShadow = true));
+    scene.add(m.root);
+    const h: Chick = { m, x, z, y: 0, vy: 0, kx: 0, kz: 0, dir: Math.random() * 6.28, think: Math.random(), idle: false, side: Math.random() < 0.5 ? 1 : -1, blocked: 0, hop: 0, stun: 0, state: "loose", team: -1, release: 0, peck: 0 };
+    hens.push(h);
+    return h;
+  };
+  for (let n = 0, tries = 0; n < CHICKENS && tries < 3000; tries++) {
+    const x = (Math.random() * 2 - 1) * (HALF_W - 2);
+    const z = (Math.random() * 2 - 1) * (HALF_D - 1.5);
+    if (Math.abs(x) < 3.2 || !clear(x, z, 0.8) || inPen(x, z, 1.5) >= 0) continue; // start in the yards, not on the road
+    if (hens.some((h) => Math.hypot(h.x - x, h.z - z) < 2.2) || [...avatars.values()].some((a) => Math.hypot(a.mesh.position.x - x, a.mesh.position.z - z) < 3.5)) continue;
+    addHen(x, z);
+    n++;
+  }
+  const loose = () => hens.filter((h) => h.state !== "pen").length;
+  const teamScore = [0, 0];
+
+  // --- cars, warnings, coconuts ---
+  const cars: Car[] = [];
+  const warns: { lane: number; t: number; m: THREE.Mesh }[] = [];
+  let nextCar = 2.5;
+  const warnMat = new THREE.MeshBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.6, depthWrite: false });
+  const addWarn = (lane: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(CAR.wid, 2.6), warnMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(LANES[lane], 0.08, lane ? HALF_D - 2 : -HALF_D + 2); // where the car will come in
+    scene.add(m);
+    warns.push({ lane, t: 1.1, m });
+  };
+  const spawnCar = (lane: number, z?: number) => {
+    const dir = lane === 0 ? 1 : -1;
+    const g = makeCar(pick([0xe0505a, 0x5f9be0, 0xf0c04a, 0x5fd6a4, 0xc9b6f2, 0xfff3df, 0xf0a73a]));
+    g.rotation.y = dir > 0 ? 0 : Math.PI;
+    scene.add(g);
+    cars.push({ g, lane, dir, z: z ?? -dir * (HALF_D + 3.2), v: 7 + Math.random() * 4 });
+    if (z === undefined) pop(LANES[lane], 1.8, -dir * (HALF_D - 1), "BEEP!", "#ffd661");
+  };
+  const nuts: Nut[] = [];
+  const markMat = new THREE.MeshBasicMaterial({ color: 0xff5a5a, transparent: true, opacity: 0.55, depthWrite: false });
+  const nutMat = clay(0x6b4a33, { roughness: 0.6 });
+  const dropNut = (t: Tree, at?: [number, number]) => {
+    const a = Math.random() * 6.28;
+    const d = 0.5 + Math.random() * 1.4;
+    const x = at?.[0] ?? t.disc.x + Math.cos(a) * d;
+    const z = at?.[1] ?? t.disc.z + Math.sin(a) * d;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), nutMat);
+    m.castShadow = true;
+    const mark = new THREE.Mesh(new THREE.CircleGeometry(0.5, 20), markMat);
+    mark.rotation.x = -Math.PI / 2;
+    mark.position.set(x, 0.07, z);
+    mark.scale.setScalar(0.2);
+    scene.add(m, mark);
+    nuts.push({ m, mark, x, z, y: 3.6, vy: 0, landed: false, age: 0 });
+    t.nuts--;
+  };
+  /** Something bumped the trunk: it sways, leaves fly, and a coconut comes down somewhere near. */
+  const bump = (t: Tree, now: number) => {
+    if (now < t.cd) return;
+    t.cd = now + 1400;
+    t.sway = 1;
+    burst(t.disc.x, 3.7, t.disc.z, 0x6fbf5a, { n: 14, speed: 2.2, up: 1.2, life: 0.9 });
+    if (t.nuts > 0) dropNut(t);
+  };
+
+  // --- score, clock, HUD ---
+  const hud = document.createElement("div");
+  hud.className = "hud";
+  const clock = document.createElement("div");
+  clock.className = "clock";
+  clock.innerHTML = "<b>2:30</b>";
+  const clockText = clock.querySelector("b")!;
+  const drawHud = () => {
+    const row = (color: string, label: string, n: number | string, cls = "") => {
+      const r = document.createElement("div");
+      r.className = cls;
+      const dot = document.createElement("i");
+      dot.style.background = color;
+      const name = document.createElement("span");
+      name.textContent = label; // phone names are untrusted: textContent only
+      const b = document.createElement("b");
+      b.textContent = String(n);
+      r.append(dot, name, b);
+      return r;
+    };
+    const rows: HTMLElement[] = [];
+    TEAM_NAMES.forEach((n, t) => {
+      rows.push(row(hex(tone(TEAM_COLORS[t]).getHex()), `Team ${n}`, teamScore[t], "team"));
+      for (const [id, a] of avatars) if (a.team === t) rows.push(row(room.players.get(id)?.color ?? "#888", room.players.get(id)?.name ?? "?", a.catches));
+    });
+    const left = document.createElement("small");
+    left.textContent = `Chickens loose: ${loose()}`;
+    hud.replaceChildren(...rows, left);
+  };
+  let t0 = performance.now();
+  if (finish) {
+    root.append(hud);
+    document.querySelector(".topbar .slot")?.prepend(clock);
+    drawHud();
+    t0 = performance.now();
+  }
+
+  // --- camera: zoom so the whole street fills the stage ---
+  const corners = [
+    ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => new THREE.Vector3(sx * (HALF_W + 0.5), 0, sz * (HALF_D + 0.5)))),
+    ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => new THREE.Vector3(sx * 15.8, 7.4, sz * 4.3))),
+  ];
+  const aim = new THREE.Vector3(0, 0.5, 0);
+  const camBase = new THREE.Vector3();
+  const setCam = (dist: number) => {
+    camera.position.set(0, aim.y + dist * Math.cos(TILT), dist * Math.sin(TILT));
+    camera.lookAt(aim);
+    camera.updateMatrixWorld();
+  };
+  const extent = () => {
+    const e = [1e9, -1e9, 1e9, -1e9];
+    for (const c of corners) {
+      v3.copy(c).project(camera);
+      e[0] = Math.min(e[0], v3.x);
+      e[1] = Math.max(e[1], v3.x);
+      e[2] = Math.min(e[2], v3.y);
+      e[3] = Math.max(e[3], v3.y);
+    }
+    return e;
+  };
+  const fit = () => {
+    camera.updateProjectionMatrix();
+    let lo = 5;
+    let hi = 250;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      setCam(mid);
+      const e = extent();
+      if ((e[1] - e[0]) / 2 < 0.96 && (e[3] - e[2]) / 2 < 0.96) hi = mid;
+      else lo = mid;
+    }
+    setCam(hi);
+    const e = extent();
+    camera.projectionMatrix.elements[8] = (e[0] + e[1]) / 2;
+    camera.projectionMatrix.elements[9] = (e[2] + e[3]) / 2;
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    camBase.copy(camera.position);
+  };
+  const observer = new ResizeObserver(fit); // made after the stage's own, so it runs after the stage resizes
+  observer.observe(root);
+  fit();
+
+  // --- rules ---
+  const facing = (a: Avatar) => [Math.sin(a.mesh.rotation.y), Math.cos(a.mesh.rotation.y)] as const;
+
+  /** Let go of the chicken in your arms: it tumbles out, dazed, and wants to run. */
+  const dropHen = (a: Avatar) => {
+    const h = a.hold;
+    if (!h) return;
+    a.hold = undefined;
+    h.state = "loose";
+    h.holder = undefined;
+    const p = a.mesh.position;
+    Object.assign(h, { x: p.x, z: p.z, y: p.y + 1.4, vy: 3, kx: (Math.random() - 0.5) * 4, kz: (Math.random() - 0.5) * 4, stun: 1.4 });
+    burst(p.x, p.y + 1.6, p.z, 0xfff3df, { n: 8, speed: 2, up: 1, life: 0.5 });
+  };
+  /** You are on the floor: tripped, run over, or bonked. `secs` of stars before you can get up. */
+  const fall = (a: Avatar, secs: number, word: string, color = "#ffd661") => {
+    const p = a.mesh.position;
+    dropHen(a);
+    a.state = "down";
+    a.st = secs;
+    a.spin = 0;
+    pop(p.x, p.y + 2.1, p.z, word, color);
+    burst(p.x, p.y + 1.7, p.z, 0xffd661, { n: 12, speed: 2.2, up: 2, life: 0.7 });
+    shake = Math.max(shake, 0.4);
+  };
+
+  /** Pounce: a flying belly-flop forward, hands first. What the hands land on is decided when you touch down. */
+  const dive = (a: Avatar) => {
+    const p = a.mesh.position;
+    const [fx_, fz_] = facing(a);
+    const k = grip(field, p.x, p.z).k > 0.5 ? 1 : 0.55; // mud: a sad little hop
+    a.state = "dive";
+    a.vy = DIVE_UP * (k < 1 ? 0.8 : 1);
+    a.vx = fx_ * DIVE_V * k;
+    a.vz = fz_ * DIVE_V * k;
+    a.kx = a.kz = 0;
+    a.squash = -0.6; // crouch, then pop
+    a.air = true;
+    burst(p.x, 0.1, p.z, 0xfff3df, { n: 10, speed: 1.8, up: 0.6, life: 0.45 });
+    if (Math.random() < 0.3) pop(p.x, 2.3, p.z, pick(["WHEEE!", "BANZAI!", "HAIYA!"]), "#ffffff");
+  };
+  /** Throw the chicken you hold, forward and up: over a fence, into a coop, or just away. */
+  const throwHen = (a: Avatar) => {
+    const h = a.hold!;
+    const p = a.mesh.position;
+    const [fx_, fz_] = facing(a);
+    a.hold = undefined;
+    a.punch = 0.3;
+    Object.assign(h, { by: a, state: "loose", holder: undefined, x: p.x + fx_ * 0.5, z: p.z + fz_ * 0.5, y: p.y + 1.9, vy: 5, kx: fx_ * 6, kz: fz_ * 6, stun: 1, dir: a.mesh.rotation.y });
+    pop(p.x, p.y + 2.4, p.z, pick(["Kluk!", "Baawk!"]), "#ffffff");
+  };
+  const lock = (h: Chick, team: number, credit?: Avatar) => {
+    h.state = "pen";
+    h.team = team;
+    h.holder = undefined;
+    h.by = undefined;
+    h.stun = 0;
+    h.vy = 3;
+    h.kx = h.kz = 0;
+    h.release = finish ? 0 : performance.now() + 4500;
+    if (finish) teamScore[team]++;
+    if (credit && credit.team === team) credit.catches++;
+    const col = TEAM_COLORS[team];
+    burst(h.x, 0.6, h.z, col, { n: 16, speed: 2.4, up: 2.5, life: 0.8 });
+    ring(h.x, 0, h.z, col, 1.4);
+    pop(h.x, 1.4, h.z, "+1", hex(tone(col).getHex()));
+    if (finish) drawHud();
+  };
+  const tripOnRock = (a: Avatar, rock: Rock) => {
+    const [fx_, fz_] = facing(a);
+    a.kx = fx_ * 4.5;
+    a.kz = fz_ * 4.5;
+    a.vy = 3.2;
+    a.air = true;
+    fall(a, 0.9 + rock.r * 1.4, rock.r > 0.5 ? "BOULDER!" : pick(["Aduh!", "Eh?!", "Tersadung!"]));
+  };
+
+  /** Touch-down of a dive: a chicken under the hands is caught; a rock under them, or nothing, is a belly-flop. */
+  const land = (a: Avatar) => {
+    const p = a.mesh.position;
+    const [fx_, fz_] = facing(a);
+    const hx = p.x + fx_ * REACH;
+    const hz = p.z + fz_ * REACH;
+    ring(hx, 0, hz, 0xfff3df, 1.2);
+    const rock = rockAt(field, hx, hz, 0.2) ?? rockAt(field, p.x, p.z);
+    if (rock) return tripOnRock(a, rock);
+    let best: Chick | undefined;
+    let bd = HAND;
+    for (const h of hens) {
+      const d = Math.hypot(h.x - hx, h.z - hz);
+      if (h.state === "loose" && h.y < 0.5 && d < bd) (bd = d), (best = h);
+    }
+    if (best && !a.hold) {
+      a.hold = best;
+      best.state = "held";
+      best.holder = a;
+      a.state = "prone";
+      a.st = PRONE_HIT;
+      burst(best.x, 0.5, best.z, FEATHER[0], { n: 16, speed: 3, up: 3, life: 0.9 });
+      burst(best.x, 0.5, best.z, FEATHER[1], { n: 8, speed: 2.5, up: 3.5, life: 1 });
+      ring(best.x, 0, best.z, 0xffd661, 1.6);
+      pop(best.x, 1.6, best.z, pick(GOT), "#ffffff");
+      shake = Math.max(shake, 0.3);
+      drawHud();
+    } else {
+      a.state = "prone";
+      a.st = PRONE_MISS;
+      burst(hx, 0.2, hz, 0xfff3df, { n: 16, speed: 3, up: 1, life: 0.6 });
+      pop(hx, 1.2, hz, pick(MISS), "#ffffff");
+      shake = Math.max(shake, 0.55);
+    }
+    a.squash = 0.8;
+    // a dive that ends at a trunk shakes it
+    for (const t of trees) if (Math.hypot(t.disc.x - hx, t.disc.z - hz) < 1) bump(t, performance.now());
+  };
+
+  const endRound = () => {
+    if (!finish || over) return;
+    over = true;
+    for (const a of avatars.values()) a.ix = a.iz = 0;
+    const best = Math.max(...teamScore);
+    const winners = TEAM_NAMES.filter((_, i) => teamScore[i] === best);
+    const ids = [...avatars.keys()].sort((x, y) => {
+      const A = avatars.get(x)!;
+      const B = avatars.get(y)!;
+      return +(teamScore[B.team] === best) - +(teamScore[A.team] === best) || teamScore[B.team] - teamScore[A.team] || B.catches - A.catches;
+    });
+    finish(
+      ids.map((id) => {
+        const a = avatars.get(id)!;
+        return { id, detail: `${a.catches} caught · ${TEAM_NAMES[a.team]} ${teamScore[a.team]}`, winner: teamScore[a.team] === best };
+      }),
+      winners.length > 1 ? `Both coops ${best}: a draw!` : `Team ${winners[0]} wins! ${best} to ${Math.min(...teamScore)}`,
+    );
+  };
+
+  /** Arms and legs: a walk, a funny flying dive, a flat belly-flop, stars when you are down, a chicken held up high. */
+  const animate = (a: Avatar, dt: number, t: number) => {
+    const k = a.fig;
+    const speed = Math.min(1, Math.hypot(a.vx, a.vz) / SPEED);
+    a.walk += dt * (4 + speed * 9) * (a.state === "walk" && speed > 0.05 ? 1 : 0);
+    const sw = Math.sin(a.walk) * 0.75 * speed;
+    const ease = (cur: number, to: number, r = 14) => cur + (to - cur) * Math.min(1, dt * r);
+    let tilt = 0;
+    let drop = 0;
+    let arms = -sw * 0.9;
+    let armsOut = 0;
+    let legL = sw;
+    let legR = -sw;
+    if (a.state === "dive") {
+      tilt = 1.3 + Math.sin(t * 28) * 0.06;
+      arms = -3.1;
+      legL = 0.7 + Math.sin(t * 30) * 0.7; // legs kicking behind: very silly
+      legR = 0.7 - Math.sin(t * 30) * 0.7;
+    } else if (a.state === "prone") {
+      const up = a.hold ? 1 - Math.min(1, a.st / PRONE_HIT) : 0; // a catch pops back up
+      tilt = 1.5 * (1 - up);
+      drop = 0.55 * (1 - up);
+      arms = -3.1;
+      legL = Math.sin(t * 14) * 0.25 + 0.2;
+      legR = -Math.sin(t * 14) * 0.25 + 0.2;
+    } else if (a.state === "down") {
+      tilt = -1.5;
+      drop = 0.55;
+      arms = Math.sin(t * 12) * 0.5 - 2;
+      armsOut = 1.1;
+      legL = 2.4 + Math.sin(t * 13) * 0.4; // on the back, legs kicking at the sky
+      legR = 2.4 - Math.sin(t * 13) * 0.4;
+    } else if (a.hold) arms = -2.9 + Math.sin(t * 18) * 0.15; // hugging a wriggling chicken up high
+    else if (a.punch > 0) arms = -Math.PI / 2;
+    a.tilt = ease(a.tilt, tilt, a.state === "dive" ? 30 : 16);
+    k.body.rotation.x = a.tilt;
+    k.body.position.y = (a.air ? 0 : Math.abs(Math.sin(a.walk)) * 0.05 * speed) + 0.9 * (1 - Math.cos(a.tilt)) - drop * Math.min(1, Math.abs(Math.sin(a.tilt)) * 1.2);
+    k.body.position.z = -0.9 * Math.sin(a.tilt);
+    k.legL.rotation.x = ease(k.legL.rotation.x, legL);
+    k.legR.rotation.x = ease(k.legR.rotation.x, legR);
+    k.armL.rotation.x = ease(k.armL.rotation.x, arms);
+    k.armR.rotation.x = ease(k.armR.rotation.x, a.state === "down" ? arms + 0.7 : arms);
+    k.armL.rotation.z = ease(k.armL.rotation.z, -armsOut);
+    k.armR.rotation.z = ease(k.armR.rotation.z, armsOut);
+    a.squash *= Math.exp(-8 * dt);
+    // stretch along the dive, squash flat on landing
+    const stretch = a.state === "dive" ? 0.28 : 0;
+    a.mesh.scale.set(1 + a.squash * 0.25 - stretch * 0.6, 1 - a.squash * 0.35, 1 + stretch + (a.state === "dive" ? 0 : a.squash * 0.1)).multiplyScalar(1.25); // a bit bigger than life: they are small on a whole street
+  };
+
+  // --- the frame ---
+  let lastSave = performance.now();
+  const savePos = () => {
+    for (const [id, a] of avatars) saved[id] = [+a.mesh.position.x.toFixed(2), +a.mesh.position.z.toFixed(2)];
+    room.saveState({ pos: saved });
+  };
+  let secs = -1;
+  let nutT = 0;
+  st.onFrame((dt, t) => {
+    const now = performance.now();
+    if (finish && !over) {
+      const el = Math.min(ROUND, (now - t0) / 1000);
+      const left = Math.ceil(ROUND - el);
+      if (left !== secs) {
+        secs = left;
+        clockText.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+        clock.classList.toggle("low", left <= 10);
+      }
+      st.hour(9.5 + (el / ROUND) * 8); // a bright morning sliding into a golden evening
+    } else if (!finish) st.hour(11);
+
+    // cars: a red warning on the road, then the car
+    nextCar -= dt;
+    if (nextCar <= 0 && !over) {
+      nextCar = 2 + Math.random() * 2.6;
+      if (cars.length + warns.length < 3) addWarn(Math.random() < 0.5 ? 0 : 1);
+    }
+    for (let i = warns.length - 1; i >= 0; i--) {
+      const w = warns[i];
+      w.t -= dt;
+      warnMat.opacity = 0.25 + 0.35 * Math.abs(Math.sin(t * 14));
+      if (w.t <= 0) {
+        spawnCar(w.lane);
+        scene.remove(w.m);
+        w.m.geometry.dispose();
+        warns.splice(i, 1);
+      }
+    }
+    for (let i = cars.length - 1; i >= 0; i--) {
+      const c = cars[i];
+      c.z += c.dir * c.v * dt;
+      const edge = Math.min(1, Math.max(0, (HALF_D + 3.4 - Math.abs(c.z)) / 1.5)); // pops in and out at the edge of the diorama
+      c.g.position.set(LANES[c.lane], Math.sin(t * 25 + i) * 0.015, c.z);
+      c.g.scale.setScalar(0.2 + 0.8 * edge);
+      if (edge <= 0 && Math.abs(c.z) > HALF_D + 3) {
+        scene.remove(c.g);
+        cars.splice(i, 1);
+        continue;
+      }
+      for (const a of avatars.values()) {
+        const p = a.mesh.position;
+        if (a.hurt > 0 || p.y > 1.1 || !carHits(c.lane, c.z, p.x, p.z, RADIUS * 0.8)) continue;
+        a.hurt = 1.4;
+        const side = p.x >= LANES[c.lane] ? 1 : -1;
+        fall(a, 1.9, "BEEEP!", "#ff8a8a");
+        a.kx = side * 12;
+        a.kz = c.dir * 4;
+        a.vy = 8;
+        a.air = true;
+        a.spin = 16;
+        shake = 0.9;
+        ring(p.x, 0, p.z, 0xffffff, 2);
+      }
+      for (const h of hens) {
+        if (h.state !== "loose" || h.y > 0.8 || !carHits(c.lane, c.z, h.x, h.z, 0.1)) continue;
+        const side = h.x >= LANES[c.lane] ? 1 : -1;
+        Object.assign(h, { kx: side * 9, kz: c.dir * 3, vy: 6, stun: 2.8 });
+        burst(h.x, 0.5, h.z, FEATHER[0], { n: 22, speed: 3.5, up: 3, life: 1 });
+        pop(h.x, 1.4, h.z, "BAAWK!", "#ffffff");
+      }
+    }
+
+    // coconuts: a red mark swells where it will land; fall, bounce, vanish
+    for (let i = nuts.length - 1; i >= 0; i--) {
+      const n = nuts[i];
+      n.age += dt;
+      if (!n.landed) {
+        n.vy -= 16 * dt;
+        n.y += n.vy * dt;
+        n.mark.scale.setScalar(Math.min(1, 0.2 + n.age * 1.4));
+        for (const a of avatars.values()) {
+          const p = a.mesh.position;
+          if (a.state === "down" || Math.hypot(p.x - n.x, p.z - n.z) > 0.5 || n.y > p.y + 2 || n.y < p.y + 0.2) continue;
+          fall(a, 1.4, "BONK!", "#ffb15a");
+          n.y = p.y + 2;
+          n.vy = 3; // it bounces off the head
+          burst(p.x, p.y + 2, p.z, 0x6b4a33, { n: 10, speed: 2, up: 2.5, life: 0.6 });
+        }
+        for (const h of hens) {
+          if (h.state === "loose" && h.stun < 1 && Math.hypot(h.x - n.x, h.z - n.z) < 0.4 && n.y < 0.9 && n.y > 0.1) {
+            Object.assign(h, { stun: 3, vy: 3 });
+            pop(h.x, 1.3, h.z, "Kok?!", "#ffffff");
+          }
+        }
+        if (n.y <= 0.17) {
+          n.y = 0.17;
+          n.landed = true;
+          n.mark.visible = false;
+          burst(n.x, 0.2, n.z, 0x6fbf5a, { n: 6, speed: 1.4, up: 1, life: 0.4 });
+          ring(n.x, 0, n.z, 0xb8956a, 0.9);
+        }
+      } else if (n.age > 3.2) {
+        scene.remove(n.m, n.mark);
+        n.m.geometry.dispose();
+        n.mark.geometry.dispose();
+        nuts.splice(i, 1);
+        continue;
+      }
+      n.m.position.set(n.x, n.y, n.z);
+      n.m.rotation.x += dt * 6;
+    }
+    nutT += dt;
+    for (const tr of trees) {
+      if (nutT > 7 && tr.nuts < 3) tr.nuts++;
+      tr.sway = Math.max(0, tr.sway - dt * 0.9);
+      if (tr.obj) (tr.obj.rotation.z = Math.sin(t * 17) * 0.07 * tr.sway), (tr.obj.rotation.x = Math.cos(t * 13) * 0.05 * tr.sway);
+    }
+    if (nutT > 7) nutT = 0;
+
+    for (const s of shirts) {
+      for (const a of avatars.values()) {
+        const p = a.mesh.position;
+        if (Math.abs(p.x - s.x) < 0.7 && Math.abs(p.z - s.z) < 0.6) s.flutter = 1;
+      }
+      s.flutter = Math.max(0, s.flutter - dt * 0.7);
+      s.p.rotation.x = Math.sin(t * 1.7 + s.phase) * 0.1 + Math.sin(t * 15 + s.phase) * 0.7 * s.flutter * s.flutter;
+      s.p.rotation.z = Math.sin(t * 1.1 + s.phase) * 0.05;
+    }
+
+    // --- players ---
+    for (const a of avatars.values()) {
+      a.hurt = Math.max(0, a.hurt - dt);
+      a.punch = Math.max(0, a.punch - dt);
+      if (a.want && !over && a.state === "walk" && !a.air) a.hold ? throwHen(a) : dive(a);
+      a.want = false;
+      if ((a.state === "prone" || a.state === "down") && !a.air) {
+        a.st -= dt;
+        if (a.st <= 0) a.state = "walk";
+      }
+    }
+    const steps = Math.ceil(dt / 0.02);
+    const h = dt / steps;
+    for (let s = 0; s < steps; s++) {
+      for (const a of avatars.values()) {
+        const p = a.mesh.position;
+        const g = grip(field, p.x, p.z);
+        if (a.state === "walk") {
+          const e = Math.min(1, GRIP * (g.kind === "mud" ? 0.4 : g.kind === "puddle" ? 0.7 : 1) * h);
+          const top = SPEED * g.k * (a.hold ? CARRY : 1) * (over ? 0 : 1);
+          a.vx += (a.ix * top - a.vx) * e;
+          a.vz += (a.iz * top - a.vz) * e;
+        } else if (a.state === "prone") {
+          const e = Math.min(1, 6 * h);
+          a.vx -= a.vx * e;
+          a.vz -= a.vz * e;
+        } else if (a.state === "down") {
+          const e = Math.min(1, 2.5 * h);
+          a.vx -= a.vx * e;
+          a.vz -= a.vz * e;
+        }
+        p.x += (a.vx + a.kx) * h;
+        p.z += (a.vz + a.kz) * h;
+        const k = Math.exp(-DECAY * h * (a.air ? 0.15 : 1));
+        a.kx *= k;
+        a.kz *= k;
+        const hit = walls(p, RADIUS);
+        if (hit && "kind" in hit && hit.kind === "tree" && Math.hypot(a.vx, a.vz) > 2.2) bump(trees.find((tr) => tr.disc === hit)!, now);
+        // players are solid to each other: half each, no shoving
+        for (const b of avatars.values()) {
+          if (b === a || Math.abs(b.mesh.position.y - p.y) > 0.9) continue;
+          const q = b.mesh.position;
+          const d = Math.hypot(q.x - p.x, q.z - p.z);
+          if (d >= RADIUS * 2 || d < 1e-4) continue;
+          const half = (RADIUS * 2 - d) / 2;
+          p.x -= ((q.x - p.x) / d) * half;
+          p.z -= ((q.z - p.z) / d) * half;
+          q.x += ((q.x - p.x) / d) * half;
+          q.z += ((q.z - p.z) / d) * half;
+        }
+        a.vy -= GRAVITY * h;
+        p.y += a.vy * h;
+        a.spin *= Math.exp(-1.2 * h);
+        a.mesh.rotation.y += a.spin * h;
+        if (p.y <= 0) {
+          const impact = -a.vy;
+          if (a.air) {
+            if (a.state === "dive") land(a);
+            else if (impact > 5) {
+              burst(p.x, 0.1, p.z, 0xfff3df, { n: 12, speed: 2.5, up: 0.8, life: 0.5 });
+              a.squash = 0.6;
+            }
+            if (g.kind !== "dry") burst(p.x, 0.1, p.z, g.kind === "mud" ? 0x8a6040 : 0x8fd0f2, { n: 14, speed: 2.5, up: 2.5, life: 0.6 });
+            if (a.state === "down") a.spin = 0;
+          }
+          p.y = 0;
+          a.vy = 0;
+          a.air = false;
+        } else if (p.y > 0.05) a.air = true;
+      }
+    }
+    for (const a of avatars.values()) {
+      const p = a.mesh.position;
+      a.shadow.position.set(p.x, 0.04, p.z);
+      a.shadow.scale.setScalar(Math.max(0.4, 1 - p.y * 0.25));
+      if (a.state === "walk" && (a.ix || a.iz)) {
+        const want = Math.atan2(a.ix, a.iz);
+        a.mesh.rotation.y += angDiff(want, a.mesh.rotation.y) * Math.min(1, dt * 18);
+      }
+      const spd = Math.hypot(a.vx, a.vz);
+      const g = grip(field, p.x, p.z);
+      // splashes: running through water throws it up, mud sprays brown; a rock under a running foot trips you
+      a.splash -= dt;
+      if (!a.air && g.kind !== "dry" && spd > 1.5 && a.splash <= 0) {
+        a.splash = g.kind === "mud" ? 0.2 : 0.14;
+        burst(p.x, 0.1, p.z, g.kind === "mud" ? 0x8a6040 : 0x8fd0f2, { n: 5, speed: 1.4, up: 2.2, life: 0.5 });
+        if (g.kind === "puddle") ring(p.x, 0.02, p.z, 0x8fd0f2, 0.7);
+      }
+      if (a.state === "walk" && !a.air && spd > 1.8) {
+        const rock = rockAt(field, p.x, p.z);
+        if (rock) tripOnRock(a, rock);
+      }
+      if (a.state === "down" && Math.random() < dt * 8) burst(p.x, p.y + 1.9, p.z, 0xffd661, { n: 1, speed: 1, up: 0.4, life: 0.6 });
+      if (a.state === "dive" && Math.random() < dt * 25) burst(p.x - Math.sin(a.mesh.rotation.y) * 0.4, p.y + 0.8, p.z - Math.cos(a.mesh.rotation.y) * 0.4, 0xffffff, { n: 1, speed: 0.4, up: 0.1, life: 0.35 });
+      // bring the chicken home: inside a coop it is locked in (and counts for that coop, whoever put it there)
+      const pen = inPen(p.x, p.z);
+      if (a.hold && pen >= 0 && !a.air) {
+        const hh = a.hold;
+        a.hold = undefined;
+        const r = penRect(pen);
+        Object.assign(hh, { x: p.x, z: p.z, y: 1.6 });
+        hh.x = Math.min(r.x1, Math.max(r.x0, hh.x));
+        lock(hh, pen, a);
+      }
+      animate(a, dt, t);
+    }
+
+    // --- chickens ---
+    for (let s = 0; s < steps; s++) for (const c of hens) stepHen(c, h, now);
+    if (finish && !over && ((hens.length > 0 && loose() === 0 && avatars.size > 0) || now - t0 >= ROUND * 1000)) endRound();
+
+    fx.update(dt);
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i];
+      r.age += dt;
+      const u = r.age / r.max;
+      r.m.scale.setScalar(0.3 + u * r.r);
+      (r.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - u);
+      if (u >= 1) {
+        scene.remove(r.m);
+        r.m.geometry.dispose();
+        (r.m.material as THREE.Material).dispose();
+        rings.splice(i, 1);
+      }
+    }
+    shake = Math.max(0, shake - dt * 2.5);
+    camera.position.set(camBase.x + (Math.random() - 0.5) * shake * 0.5, camBase.y + (Math.random() - 0.5) * shake * 0.5, camBase.z);
+    if (!finish && now - lastSave > 500) (lastSave = now), savePos();
+  });
+
+  /** One small step of a chicken: fall, slide, run from players (or wander), dodge a diving hand, get locked in a coop. */
+  function stepHen(c: Chick, h: number, now: number) {
+    const m = c.m;
+    if (c.state === "held") {
+      const p = c.holder!.mesh.position;
+      c.x = p.x;
+      c.z = p.z;
+      c.y = p.y + 2.05 + Math.sin(now / 70) * 0.03;
+      m.root.position.set(c.x, c.y, c.z);
+      m.root.rotation.y = c.holder!.mesh.rotation.y + Math.PI;
+      m.body.rotation.z = Math.sin(now / 55) * 0.35;
+      m.wingL.rotation.z = -0.9 + Math.sin(now / 30) * 0.6;
+      m.wingR.rotation.z = 0.9 - Math.sin(now / 30) * 0.6;
+      return;
+    }
+    c.hop = Math.max(0, c.hop - h);
+    c.stun = Math.max(0, c.stun - h);
+    const air = c.y > 0.02 || c.vy > 0;
+    if (air) {
+      c.vy -= GRAVITY * h;
+      c.y += c.vy * h;
+      if (c.y <= 0) (c.y = 0), (c.vy = 0);
+    }
+    let speed = 0;
+    let wings = 0;
+    if (c.state === "pen") {
+      const team = c.team;
+      const r = penRect(team);
+      if (c.release && now > c.release) {
+        // lobby only: let it out again at the gate
+        const p = PENS[team];
+        Object.assign(c, { state: "loose", release: 0, x: p.x + p.s * (PEN_W / 2 + 0.8), z: p.z, vy: 3, stun: 0 });
+        return;
+      }
+      c.think -= h;
+      if (c.think <= 0) {
+        c.think = 0.8 + Math.random() * 2;
+        c.idle = Math.random() < 0.45;
+        c.dir = Math.random() * 6.28;
+      }
+      speed = c.idle || air ? 0 : 0.7;
+      c.x = Math.min(r.x1, Math.max(r.x0, c.x + Math.sin(c.dir) * speed * h));
+      c.z = Math.min(r.z1, Math.max(r.z0, c.z + Math.cos(c.dir) * speed * h));
+    } else {
+      // knock: a throw, a car, a bounce
+      c.x += c.kx * h;
+      c.z += c.kz * h;
+      const k = Math.exp(-(air ? 0.3 : 7) * h);
+      c.kx *= k;
+      c.kz *= k;
+      if (!air && c.stun <= 0) {
+        let near: Avatar | undefined;
+        let nd = 1e9;
+        for (const a of avatars.values()) {
+          const d = Math.hypot(a.mesh.position.x - c.x, a.mesh.position.z - c.z);
+          if (d < nd) (nd = d), (near = a);
+        }
+        const diving = near?.state === "dive";
+        const R = diving ? 4.2 : 3.0;
+        const g = grip(field, c.x, c.z);
+        if (near && nd < R) {
+          c.think -= h;
+          if (c.think <= 0) {
+            c.think = 0.16 + Math.random() * 0.1; // it reacts a little late: that is what makes it catchable
+            c.dir = Math.atan2(c.x - near.mesh.position.x, c.z - near.mesh.position.z) + c.side * 0.9 * Math.random();
+          }
+          speed = Math.min(4.8, FLEE * (1 + (1 - nd / R) * 0.5)) * g.k;
+          wings = 1;
+          if (diving && near.air && nd < 2.4 && c.hop <= 0 && Math.random() < h * 5) {
+            // a dodge: a little flapping hop sideways, across the diver's line
+            c.hop = 1.4;
+            c.vy = 4.2;
+            const a = near.mesh.rotation.y + (Math.PI / 2) * c.side;
+            c.kx = Math.sin(a) * 4.5;
+            c.kz = Math.cos(a) * 4.5;
+          }
+        } else {
+          c.think -= h;
+          if (c.think <= 0) {
+            c.think = 1 + Math.random() * 2;
+            c.idle = Math.random() < 0.4;
+            c.dir += (Math.random() - 0.5) * 3;
+          }
+          speed = c.idle ? 0 : 0.9 * g.k;
+        }
+        c.x += Math.sin(c.dir) * speed * h;
+        c.z += Math.cos(c.dir) * speed * h;
+        const p = { x: c.x, z: c.z };
+        walls(p, HEN_R);
+        // pushed back by a wall: cornered, so break away along it
+        if (speed > 0 && Math.hypot(p.x - c.x, p.z - c.z) > speed * h * 0.5) {
+          c.blocked += h;
+          if (c.blocked > 0.3) (c.blocked = 0), (c.side = -c.side), (c.dir += c.side * 1.7);
+        } else c.blocked = 0;
+        c.x = p.x;
+        c.z = p.z;
+      } else if (!air) {
+        const p = { x: c.x, z: c.z };
+        walls(p, HEN_R);
+        c.x = p.x;
+        c.z = p.z;
+      }
+      if (!air && inPen(c.x, c.z) >= 0) lock(c, inPen(c.x, c.z), c.by); // walked in on its own (herded), or thrown in
+      if (c.stun <= 0 && !air) c.by = undefined;
+    }
+    // look
+    const mv = Math.hypot(c.kx, c.kz) > 1.5 && air ? 1 : 0;
+    m.root.position.set(c.x, c.y, c.z);
+    if (speed > 0.05 || mv) m.root.rotation.y += angDiff(c.dir, m.root.rotation.y) * Math.min(1, h * 14);
+    const t = now / 1000;
+    const run = speed / 3;
+    m.legL.rotation.x = Math.sin(t * 22) * 0.9 * Math.min(1, run);
+    m.legR.rotation.x = -Math.sin(t * 22) * 0.9 * Math.min(1, run);
+    m.body.position.y = Math.abs(Math.sin(t * 22)) * 0.03 * Math.min(1, run);
+    const flat = c.stun > 0 && c.state === "loose" && !air;
+    m.body.rotation.z += ((flat ? 1.5 : 0) - m.body.rotation.z) * Math.min(1, h * 12);
+    c.peck = speed < 0.05 && !flat && !air ? Math.abs(Math.sin(t * 4 + c.dir * 3)) : 0;
+    m.head.position.z = 0.2 + c.peck * 0.06;
+    m.head.rotation.x = c.peck * 0.9 + (flat ? Math.sin(t * 12) * 0.3 : 0);
+    const flap = air || wings ? 1 : 0;
+    m.wingL.rotation.z = flap ? -0.9 + Math.sin(t * 40) * 0.6 : 0;
+    m.wingR.rotation.z = flap ? 0.9 - Math.sin(t * 40) * 0.6 : 0;
+    if (flat && Math.random() < h * 3) burst(c.x, 0.7, c.z, 0xffd661, { n: 1, speed: 0.8, up: 0.3, life: 0.6 });
+  }
+
+  if (import.meta.env.DEV) {
+    // test hooks (dev server and Storybook only): the Playthrough story drives the round with these
+    const at = (id: string) => avatars.get(id)!;
+    (window as unknown as { __lcg?: object }).__lcg = {
+      ids: () => [...avatars.keys()],
+      pos: (id: string) => at(id)?.mesh.position.toArray(),
+      state: (id: string) => at(id)?.state,
+      team: (id: string) => at(id)?.team,
+      holding: (id: string) => !!at(id)?.hold,
+      pounce: (id: string) => (at(id).want = true),
+      catches: (id: string) => at(id)?.catches,
+      teleport: (id: string, x: number, z: number) => {
+        const a = at(id);
+        if (a) Object.assign(a, { kx: 0, kz: 0, vx: 0, vz: 0, vy: 0, air: false, state: "walk", st: 0, spin: 0 }), a.mesh.position.set(x, 0, z);
+      },
+      face: (id: string, ry: number) => at(id) && (at(id).mesh.rotation.y = ry),
+      surface: (id: string) => grip(field, at(id).mesh.position.x, at(id).mesh.position.z).kind,
+      hens: () => hens.map((c) => ({ x: c.x, z: c.z, y: c.y, state: c.state, team: c.team, stun: c.stun })),
+      park: (i: number, x: number, z: number) => hens[i] && Object.assign(hens[i], { x, z, y: 0, vy: 0, kx: 0, kz: 0, stun: 60, state: "loose" }),
+      give: (id: string, i: number) => {
+        const a = at(id);
+        const c = hens[i];
+        if (a && c) Object.assign(c, { state: "held", holder: a }), (a.hold = c);
+      },
+      field: () => field,
+      score: () => [...teamScore],
+      spawnCar: (lane: number, z: number) => spawnCar(lane, z),
+      cars: () => cars.map((c) => ({ lane: c.lane, z: c.z })),
+      trees: () => trees.map((tr) => ({ x: tr.disc.x, z: tr.disc.z, nuts: tr.nuts })),
+      bump: (i: number) => ((trees[i].cd = 0), bump(trees[i], performance.now())),
+      nuts: () => nuts.map((n) => ({ x: n.x, z: n.z, y: n.y, landed: n.landed })),
+      warp: (sec: number) => (t0 -= sec * 1000),
+    };
+  }
+
+  return () => {
+    gone = true;
+    if (!finish) savePos(); // a restart of the lobby keeps everyone where they stood
+    observer.disconnect();
+    fx.dispose();
+    st.dispose();
+    hud.remove();
+    clock.remove();
+    root.querySelectorAll(".pop").forEach((e) => e.remove());
+    delete (window as unknown as { __lcg?: object }).__lcg;
+  };
+}

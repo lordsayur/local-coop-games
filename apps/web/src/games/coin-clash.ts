@@ -6,7 +6,7 @@ import { lazyHost } from "./lazy";
 // (which only need the controller) never download it.
 const arena = lazyHost(() => import("./coin-clash-host").then((m) => m.arena));
 // stick on the left thumb, jump and push on the right (you push the way you face: where you last steered)
-// The round is built from the prototype kit (src/kit); the first, kampong version lives on as kampong.ts.
+// The round is built from the prototype kit (src/kit); the first, kampong version was turned into Ayam Rush.
 const pad = controls({
   sticks: ["move"],
   buttons: [

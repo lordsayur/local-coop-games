@@ -1,43 +1,44 @@
-# Prototype kit: pastel low poly, 1 unit = 1 m, Z up, every piece stands on z=0 at the origin.
+# Prototype kit: candy pastels, pillowy low poly, 1 unit = 1 m, Z up, every piece stands on z=0 at the origin.
 # Rebuild: paste into the Sculta MCP `eval` (scene=true), then `export` path=/workspaces/local-coop-games/tools/sculta/out/kit.glb
 # scene=true, and copy it to apps/web/src/kit/kit.glb. Part names are the kit names in apps/web/src/kit/index.ts.
 # Sculta limits met on the way: one `for` per list comprehension, `at=` is a centre (then scale/rot work about the origin),
 # parts do not survive a Sculta restart (always rebuild the whole file), names starting with _ are helpers, not parts.
-coin = union([cyl(0.36,0.1,segs=12,axis=y, at=(0,0,0.45)) | mat("gold",color=(1.0,0.84,0.38),metallic=0.5,roughness=0.35,emissive=(0.22,0.16,0.02)), cyl(0.24,0.14,segs=12,axis=y, at=(0,0,0.45)) | mat("goldlight",color=(1.0,0.95,0.7),metallic=0.5,roughness=0.3,emissive=(0.3,0.25,0.08))])
+# Look: big bevels (segs 3-4), round cylinders instead of boxes, subdiv-2 spheres, smooth() on every union; saturated pastel colours.
+coin = union([cyl(0.36,0.11,segs=28,axis=y, at=(0,0,0.45)) | mat("gold",color=(1.0,0.86,0.28),metallic=0.3,roughness=0.3,emissive=(0.35,0.25,0.02)), cyl(0.25,0.15,segs=28,axis=y, at=(0,0,0.45)) | mat("goldlight",color=(1.0,0.97,0.62),metallic=0.3,roughness=0.25,emissive=(0.45,0.38,0.12))]) | smooth(60)
 
-_cb = [box(0.84,0.84,0.1, at=(0,0,z)) | mat("crateband",color=(0.90,0.66,0.52),roughness=0.8) for z in [0.17,0.63]]
-crate = union([box(0.8,0.8,0.8, at=(0,0,0.4)) | bevel(all,0.03) | mat("crate",color=(0.98,0.80,0.64),roughness=0.8)] + _cb + [box(0.1,0.1,0.82, at=(x,y,0.41)) | mat("crateedge",color=(0.86,0.60,0.48),roughness=0.8) for (x,y) in [(-0.35,-0.35),(0.35,-0.35),(-0.35,0.35),(0.35,0.35)]])
+_cb = [box(0.84,0.84,0.12, at=(0,0,z)) | bevel(all,0.04,segs=2) | mat("crateband",color=(1.0,0.50,0.70),roughness=0.55) for z in [0.17,0.63]]
+_lid = box(0.86,0.86,0.08, at=(0,0,0.78)) | bevel(all,0.03,segs=2) | mat("cratelid",color=(1.0,0.86,0.70),roughness=0.55)
+crate = union([box(0.8,0.8,0.8, at=(0,0,0.4)) | bevel(all,0.1,segs=3) | mat("crate",color=(1.0,0.76,0.58),roughness=0.55)] + _cb + [_lid]) | smooth(60)
 
-block = union([box(2,2,0.8, at=(0,0,0.4)) | bevel(all,0.08,segs=2) | mat("mint",color=(0.66,0.90,0.78),roughness=0.85), box(2.04,2.04,0.14, at=(0,0,0.07)) | mat("mintdark",color=(0.50,0.78,0.68),roughness=0.9), box(1.84,1.84,0.06, at=(0,0,0.81)) | mat("mintlight",color=(0.82,0.97,0.86),roughness=0.85)])
+block = union([box(2,2,0.8, at=(0,0,0.4)) | bevel(all,0.2,segs=4) | mat("mint",color=(0.45,0.95,0.78),roughness=0.6), box(2.06,2.06,0.16, at=(0,0,0.09)) | bevel(all,0.06,segs=2) | mat("mintdark",color=(0.28,0.82,0.70),roughness=0.7), box(1.7,1.7,0.1, at=(0,0,0.82)) | bevel(all,0.045,segs=2) | mat("mintlight",color=(0.72,1.0,0.90),roughness=0.6)]) | smooth(60)
 
-_wood = (0.96,0.78,0.62)
-_dark = (0.88,0.66,0.52)
-_legs = [box(0.34,0.34,3.0, at=(x,y,1.5)) | bevel(all,0.02) | mat("wood",color=_wood,roughness=0.8) for (x,y) in [(-1.1,-1.1),(1.1,-1.1),(-1.1,1.1),(1.1,1.1)]]
-_bx = [box(0.08,0.08,3.26) | rot(0,s*42.5,0) | move(0,y,1.5) | mat("brace",color=_dark,roughness=0.85) for (y,s) in [(-1.1,1),(1.1,-1)]]
-_by = [box(0.08,0.08,3.26) | rot(s*42.5,0,0) | move(x,0,1.5) | mat("brace",color=_dark,roughness=0.85) for (x,s) in [(-1.1,-1),(1.1,1)]]
-_deck = box(3.2,3.2,0.25, at=(0,0,3.1)) | bevel(all,0.04) | mat("deck",color=(0.99,0.88,0.72),roughness=0.8)
-_posts = [cyl(0.08,1.1,segs=6, at=(x,y,3.75)) | mat("post",color=(0.88,0.72,0.58)) for (x,y) in [(-1.35,-1.35),(1.35,-1.35),(-1.35,1.35),(1.35,1.35)]]
-_rails = [box(2.7,0.06,0.07, at=(0,y,z)) | mat("rail",color=(0.97,0.86,0.72)) for (y,z) in [(-1.35,3.5),(-1.35,3.9),(1.35,3.5),(1.35,3.9)]]
-_roof = cone(2.5,0.2,1.3, segs=4, at=(0,0,4.7)) | rot(0,0,45) | mat("roof",color=(0.95,0.52,0.54),roughness=0.65)
-_eave = box(2.4,2.4,0.1, at=(0,0,4.1)) | mat("post",color=(0.88,0.72,0.58))
-_finial = sphere(0.17,segs=8, at=(0,0,5.4)) | mat("finial",color=(1.0,0.86,0.42),metallic=0.4,roughness=0.4)
-tower = union(_legs + _bx + _by + [_deck, _eave, _roof, _finial] + _posts + _rails)
+_legs = [cyl(0.17,3.0,segs=14, at=(x,y,1.5)) | mat("wood",color=(1.0,0.80,0.62),roughness=0.6) for (x,y) in [(-1.1,-1.1),(1.1,-1.1),(-1.1,1.1),(1.1,1.1)]]
+_bx = [cyl(0.05,3.26,segs=8) | rot(0,s*42.5,0) | move(0,y,1.5) | mat("brace",color=(1.0,0.62,0.58),roughness=0.6) for (y,s) in [(-1.1,1),(1.1,-1)]]
+_by = [cyl(0.05,3.26,segs=8) | rot(s*42.5,0,0) | move(x,0,1.5) | mat("brace",color=(1.0,0.62,0.58),roughness=0.6) for (x,s) in [(-1.1,-1),(1.1,1)]]
+_deck = box(3.2,3.2,0.28, at=(0,0,3.1)) | bevel(all,0.12,segs=3) | mat("deck",color=(1.0,0.93,0.72),roughness=0.6)
+_posts = [cyl(0.08,1.1,segs=10, at=(x,y,3.75)) | mat("post",color=(1.0,0.78,0.62),roughness=0.6) for (x,y) in [(-1.35,-1.35),(1.35,-1.35),(-1.35,1.35),(1.35,1.35)]]
+_rails = [cyl(0.035,2.7,segs=8,axis=x, at=(0,y,z)) | mat("rail",color=(1.0,0.6,0.78),roughness=0.5) for (y,z) in [(-1.35,3.5),(-1.35,3.9),(1.35,3.5),(1.35,3.9)]]
+_roof = cone(1.95,0.15,1.4, segs=20, at=(0,0,4.8)) | mat("roof",color=(1.0,0.48,0.72),roughness=0.45)
+_eave = cyl(1.5,0.12, segs=20, at=(0,0,4.1)) | mat("post",color=(1.0,0.78,0.62),roughness=0.6)
+_finial = sphere(0.2,segs=16, at=(0,0,5.55)) | mat("finial",color=(1.0,0.86,0.28),metallic=0.3,roughness=0.3,emissive=(0.3,0.22,0.02))
+tower = union(_legs + _bx + _by + [_deck, _eave, _roof, _finial] + _posts + _rails) | smooth(55)
 
-_stringers = [box(0.1,3.0,0.06, at=(sx,0,0.03)) | mat("beam",color=(0.88,0.72,0.58),roughness=0.85) for sx in [-0.25,0.25]]
-_planks = [box(0.7,0.46,0.1, at=(0,-1.25+0.5*i,0.05)) | bevel(all,0.015) | mat("plank",color=(0.80,0.90,0.72),roughness=0.85) for i in range(6)]
-_brails = [box(0.06,3.0,0.06, at=(sx,0,0.58)) | mat("rope",color=(0.97,0.86,0.72)) for sx in [-0.36,0.36]]
-_bposts = [box(0.09,0.09,0.62, at=(sx,y,0.31)) | mat("bpost",color=(0.88,0.72,0.58)) for (sx,y) in [(-0.36,-1.4),(-0.36,0),(-0.36,1.4),(0.36,-1.4),(0.36,0),(0.36,1.4)]]
-bridge = union(_planks + _stringers + _brails + _bposts)
+_planks = [box(0.7,0.46,0.1, at=(0,-1.25+0.5*i,0.05)) | bevel(all,0.045,segs=2) | mat("plank",color=(0.55,0.80,1.0),roughness=0.55) for i in range(6)]
+_stringers = [cyl(0.04,3.0,segs=8,axis=y, at=(sx,0,0.03)) | mat("beam",color=(1.0,0.78,0.62),roughness=0.6) for sx in [-0.25,0.25]]
+_brails = [cyl(0.035,3.0,segs=8,axis=y, at=(sx,0,0.58)) | mat("rope",color=(1.0,0.6,0.78),roughness=0.5) for sx in [-0.36,0.36]]
+_bposts = [cyl(0.05,0.62,segs=8, at=(sx,y,0.31)) | mat("bpost",color=(1.0,0.78,0.62),roughness=0.6) for (sx,y) in [(-0.36,-1.4),(-0.36,0),(-0.36,1.4),(0.36,-1.4),(0.36,0),(0.36,1.4)]]
+_caps = [sphere(0.075,segs=10, at=(sx,y,0.64)) | mat("cap",color=(1.0,0.86,0.28),roughness=0.4) for (sx,y) in [(-0.36,-1.4),(-0.36,0),(-0.36,1.4),(0.36,-1.4),(0.36,0),(0.36,1.4)]]
+bridge = union(_planks + _stringers + _brails + _bposts + _caps) | smooth(55)
 
-_trunk = cyl(0.2,1.7,segs=6, at=(0,0,0.85)) | mat("trunk",color=(0.80,0.62,0.50),roughness=0.9)
-_flare = cone(0.42,0.2,0.4, segs=6, at=(0,0,0.2)) | mat("trunk",color=(0.80,0.62,0.50),roughness=0.9)
-_c1 = icosphere(1.0,subdiv=1, at=(0,0,2.1)) | mat("leaf",color=(0.52,0.84,0.52),roughness=0.8) | flat()
-_c4 = icosphere(0.7,subdiv=1, at=(-0.7,0.2,1.85)) | mat("leaf",color=(0.52,0.84,0.52),roughness=0.8) | flat()
-_c2 = icosphere(0.75,subdiv=1, at=(0.35,0.1,2.8)) | mat("leaf2",color=(0.66,0.91,0.56),roughness=0.8) | flat()
-_c3 = icosphere(0.55,subdiv=1, at=(-0.3,-0.1,3.35)) | mat("leaf3",color=(0.80,0.96,0.62),roughness=0.8) | flat()
-tree = union([_trunk, _flare, _c1, _c4, _c2, _c3])
+_trunk = cyl(0.2,1.7,segs=14, at=(0,0,0.85)) | mat("trunk",color=(1.0,0.70,0.55),roughness=0.7)
+_flare = cone(0.46,0.2,0.4, segs=14, at=(0,0,0.2)) | mat("trunk",color=(1.0,0.70,0.55),roughness=0.7)
+_c1 = icosphere(1.0,subdiv=2, at=(0,0,2.1)) | mat("leaf",color=(0.40,0.92,0.55),roughness=0.6)
+_c4 = icosphere(0.7,subdiv=2, at=(-0.7,0.2,1.85)) | mat("leaf",color=(0.40,0.92,0.55),roughness=0.6)
+_c2 = icosphere(0.75,subdiv=2, at=(0.35,0.1,2.8)) | mat("leaf2",color=(0.58,0.97,0.50),roughness=0.6)
+_c3 = icosphere(0.55,subdiv=2, at=(-0.3,-0.1,3.35)) | mat("leaf3",color=(0.78,1.0,0.52),roughness=0.6)
+tree = union([_trunk, _flare, _c1, _c4, _c2, _c3]) | smooth(70)
 
-_r1 = icosphere(0.6,subdiv=1) | scale(1.25,1.0,0.7) | move(0,0,0.42) | mat("stone",color=(0.78,0.78,0.88),roughness=0.9) | flat()
-_r2 = icosphere(0.38,subdiv=1) | scale(1.2,1.0,0.75) | move(0.85,0.25,0.25) | mat("stone2",color=(0.70,0.72,0.84),roughness=0.9) | flat()
-_r3 = icosphere(0.28,subdiv=1) | move(-0.7,-0.45,0.3) | mat("stone3",color=(0.84,0.82,0.92),roughness=0.9) | flat()
-rock = union([_r1, _r2, _r3])
+_r1 = icosphere(0.6,subdiv=2) | scale(1.25,1.0,0.7) | move(0,0,0.42) | mat("stone",color=(0.78,0.70,1.0),roughness=0.6)
+_r2 = icosphere(0.38,subdiv=2) | scale(1.2,1.0,0.75) | move(0.85,0.25,0.3) | mat("stone2",color=(0.66,0.80,1.0),roughness=0.6)
+_r3 = icosphere(0.28,subdiv=2) | move(-0.7,-0.45,0.3) | mat("stone3",color=(0.96,0.76,1.0),roughness=0.6)
+rock = union([_r1, _r2, _r3]) | smooth(70)

@@ -18,7 +18,7 @@ interface Kit {
 }
 
 // where each piece stands in the lineup (x, metres)
-const AT: [KitName, number][] = [["coin", -8], ["crate", -6.2], ["rock", -3.8], ["block", -1], ["bridge", 2], ["tree", 5], ["tower", 8.5]];
+const AT: [KitName, number][] = [["coin", -8], ["crate", -6.2], ["rock", -3.8], ["block", -1], ["bridge", 1.6], ["tree", 4.4], ["tower", 7.8]];
 const GOLD = 0xffd86b;
 
 const meta: Meta<Args> = {
@@ -36,7 +36,7 @@ const meta: Meta<Args> = {
     let gone = false;
     const timer = setTimeout(async () => {
       const st = stage(el, { night: args.night });
-      st.camera.position.set(0, 6, 21);
+      st.camera.position.set(0, 6, 22);
       st.camera.lookAt(0, 1.8, 0);
       const parts = new Particles(st.scene);
       kit.particles = parts;
@@ -99,7 +99,7 @@ export const Check: Story = {
   play: async ({ canvasElement }) => {
     const kit = (canvasElement.firstElementChild as unknown as { kit: Kit }).kit;
     await waitFor(() => expect(Object.keys(kit.size)).toHaveLength(KIT.length), { timeout: 15000 });
-    const height: Record<KitName, number> = { crate: 0.82, block: 0.84, tower: 5.57, bridge: 0.62, tree: 3.9, rock: 0.88, coin: 0.72 };
+    const height: Record<KitName, number> = { crate: 0.82, block: 0.87, tower: 5.75, bridge: 0.73, tree: 3.9, rock: 0.84, coin: 0.72 };
     for (const n of KIT) {
       expect(Math.abs(kit.size[n].y - height[n]), `${n} height`).toBeLessThan(0.1); // up is +y, not the Z-up it was modelled in
       expect(Math.abs(kit.min[n] - (n === "coin" ? 0.09 : 0)), `${n} stands on the ground`).toBeLessThan(0.05);

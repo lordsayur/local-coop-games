@@ -1,8 +1,9 @@
 // Checks the Ayam Rush level data (no browser, no server): node apps/web/e2e/ayam-map.mjs
 // Needs a Node that runs .ts directly (22.18+). The street is fair (east = west turned round), coops are reachable and
-// roomy, nothing solid sits on the road, and a random field never blocks a gate or buries the spawn rows.
+// roomy, nothing solid sits on the road, a random field never blocks a gate or buries the spawn rows, and rain makes
+// puddles that dry into mud.
 import assert from "node:assert/strict";
-import { BOXES, CAR, DISCS, GATE, HALF_D, HALF_W, LANES, PENS, PEN_D, PEN_W, ROAD, carHits, clear, grip, inPen, makeField, penRect, rockAt, walls } from "../src/games/ayam-map.ts";
+import { BOXES, CAR, DISCS, GATE, HALF_D, HALF_W, HOUSE_AT, LANES, PENS, PEN_D, PEN_W, ROAD, carHits, clear, grip, inPen, makeField, penRect, rockAt, soak, spawn, walls } from "../src/games/ayam-map.ts";
 
 // fair: every box and disc has a twin turned half way round the centre
 const near = (a, b) => Math.abs(a.x + b.x) < 1e-9 && Math.abs(a.z + b.z) < 1e-9;
@@ -28,29 +29,40 @@ PENS.forEach((p, t) => {
   assert.equal(inPen(q.x, q.z), t, "walking straight at the gate must end inside the coop");
 });
 // walls keep you on the field and out of houses
-const p = { x: -9, z: 0 };
+const p = { x: -12, z: HOUSE_AT[0].z };
 for (let i = 0; i < 100; i++) (p.x -= 0.1), walls(p, 0.4);
-assert.ok(p.x > -10.3, "a house is not solid");
+assert.ok(p.x > -16.5, "a house is not solid");
+// four a side: every spawn spot is clear and on its own side
+for (const t of [0, 1]) for (let k = 0; k < 4; k++) {
+  const s = spawn(t, k);
+  assert.ok(clear(s.x, s.z, 0.45) && (t ? s.x > ROAD : s.x < -ROAD), `spawn ${t}/${k} is blocked`);
+}
 Object.assign(p, { x: 99, z: -99 });
 walls(p, 0.4);
 assert.ok(p.x < HALF_W && p.z > -HALF_D);
 // cars: a car in its lane hits a player on the road and misses one in the yard
 assert.ok(carHits(0, 0, LANES[0], 1, 0.3) && !carHits(0, 0, -6, 0, 0.3) && !carHits(0, 0, LANES[0], CAR.len, 0.3));
-// random fields: many seeds, always enough of everything, nothing on the road, coops or solids
+// random fields: many seeds, always enough of everything, nothing on the road, coops or solids; dry until it rains
 for (let seed = 1; seed <= 300; seed++) {
   const f = makeField(seed);
-  assert.ok(f.puddles.length >= 3 && f.mud.length >= 3 && f.rocks.length >= 8, `seed ${seed}: too few patches`);
-  for (const q of [...f.puddles, ...f.mud, ...f.rocks]) {
+  assert.ok(f.spots.length >= 6 && f.rocks.length >= 10, `seed ${seed}: too few spots or rocks`);
+  for (const q of [...f.spots, ...f.rocks]) {
     assert.ok(Math.abs(q.x) > ROAD + q.r, `seed ${seed}: on the road`);
     assert.ok(clear(q.x, q.z, q.r * 0.6), `seed ${seed}: on a solid`);
     assert.equal(inPen(q.x, q.z, q.r), -1, `seed ${seed}: in a coop`);
     assert.ok(Math.abs(q.x) + q.r < HALF_W && Math.abs(q.z) + q.r < HALF_D, `seed ${seed}: off the field`);
   }
   assert.ok(f.rocks.some((r) => r.r < 0.3) && f.rocks.some((r) => r.r > 0.5), `seed ${seed}: want small and big rocks`);
-  const m = f.mud[0];
-  assert.equal(grip(f, m.x, m.z).kind, "mud");
-  assert.ok(grip(f, m.x, m.z).k < grip(f, f.puddles[0].x, f.puddles[0].z).k && grip(f, f.puddles[0].x, f.puddles[0].z).k < 1);
   assert.ok(rockAt(f, f.rocks[0].x, f.rocks[0].z));
+  const s = f.spots[0];
+  assert.equal(grip(f, s.x, s.z).kind, "dry", "the ground starts dry");
+  for (let t = 0; t < 20; t += 0.1) soak(f, true, 0.1); // a 20 s shower fills every spot
+  assert.ok(f.spots.every((q) => q.water === 1 && q.mud === 0), `seed ${seed}: rain must fill every spot`);
+  assert.equal(grip(f, s.x, s.z).kind, "puddle");
+  for (let t = 0; t < 8; t += 0.1) soak(f, false, 0.1); // then it stops: the water soaks away into mud
+  assert.ok(f.spots.every((q) => q.water === 0 && q.mud > 0.95), `seed ${seed}: puddles must dry into mud`);
+  assert.equal(grip(f, s.x, s.z).kind, "mud");
+  assert.ok(grip(f, s.x, s.z).k < 0.72);
   assert.equal(grip(f, 0, 0).kind, "dry");
 }
-console.log("ok: fair street, open road, reachable coops, 300 random fields");
+console.log("ok: fair street, open road, reachable coops, 300 random fields, rain then mud");

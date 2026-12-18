@@ -5,9 +5,9 @@ import { buddy, type Buddy } from "../kit/buddy";
 import { Particles } from "../kit/particles";
 import { stage } from "../kit/stage";
 import type { Player, Room } from "../net";
-import { TEAM_COLORS, TEAM_NAMES, base, car as makeCar, chicken, coop, house, patches, shirt, type Hen as HenModel } from "./ayam-art";
+import { TEAM_COLORS, TEAM_NAMES, balai, base, car as makeCar, chicken, coop, house, patches, shirt, type Hen as HenModel } from "./ayam-art";
 import {
-  CAR, DISCS, HALF_D, HALF_W, HEN_R, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, clear, grip, inPen, makeField, penRect, rockAt, walls,
+  BALAI, CAR, DISCS, HALF_D, HALF_W, HEN_R, HOUSE_AT, HOUSE_SCALE, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, clear, grip, inPen, makeField, penRect, rockAt, soak, spawn, walls,
   type Disc, type Rock,
 } from "./ayam-map";
 import type { Cleanup, Finish, Options } from "./index";
@@ -24,8 +24,11 @@ const PRONE_MISS = 0.95;
 const PRONE_HIT = 0.35;
 const FLEE = 3.6;
 const ROUND = 150;
-const CHICKENS = 11; // odd, so a finished round has a winner
-const TILT = 0.7;
+const CHICKENS = 15; // odd, so a finished round has a winner; four a side
+const TILT = 0.62;
+const FOV = 30; // a long lens: the far side of the street is nearly as wide as the near side, so the field fills the screen
+/** Showers in a round, [start, end] in seconds: puddles fill while it rains and turn to mud when it stops. */
+const RAINS = [[30, 62], [100, 124]];
 const DECAY = 6;
 
 const MISS = ["Aduh!", "Oops!", "Alamak!", "Boing!", "Splat!", "Adoi!"];
@@ -112,8 +115,8 @@ const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a
 
 /**
  * The street. With no `finish` it is the lobby: roam, dive at chickens, dodge cars; chickens put in a coop are let out
- * again after a few seconds. With `finish` it is a round: eleven chickens loose, two teams (seat order: even / odd),
- * 2.5 minutes; `finish` is called once, when the last chicken is in a coop or at 0:00.
+ * again after a few seconds, and a shower comes every 50 s. With `finish` it is a round: fifteen chickens loose, two teams
+ * (seat order: even / odd, four a side), 2.5 minutes, two showers (see RAINS); `finish` is called once, when the last chicken is in a coop or at 0:00.
  */
 export function arena(root: HTMLElement, room: Room, finish: Finish | undefined, _opts: Options): Cleanup {
   const st = stage(root);
@@ -126,11 +129,16 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   // --- the set ---
   base(scene);
   st.ground.position.y = -4;
-  patches(scene, field);
+  const wet = patches(scene, field);
   TEAM_COLORS.forEach((c, t) => {
     const h = house(c);
-    h.position.set(t ? 13.2 : -13.2, 0, 0);
+    h.position.set(HOUSE_AT[t].x, 0, HOUSE_AT[t].z);
     h.rotation.y = t ? -Math.PI / 2 : Math.PI / 2;
+    h.scale.setScalar(HOUSE_SCALE);
+    const b = balai();
+    b.position.set(BALAI[t].x, 0, BALAI[t].z);
+    b.rotation.y = t ? Math.PI : 0;
+    scene.add(b);
     const k = coop(t);
     k.position.set(PENS[t].x, 0, PENS[t].z);
     const p = makeCar(t ? 0xf0a73a : 0x7fb8d8);
@@ -179,10 +187,15 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       for (let x = -HALF_W + 0.95; x < HALF_W; x += 1.9) if (Math.abs(x) > 3) for (const z of [-HALF_D - 0.3, HALF_D + 0.3]) fence.push(place(x, z));
       for (let z = -HALF_D + 0.95; z < HALF_D; z += 1.9) for (const x of [-HALF_W - 0.3, HALF_W + 0.3]) fence.push(place(x, z, Math.PI / 2));
       scene.add(k.many("fence", fence));
-      const around: [KitName, number, number][] = [
-        ["tree", -18.5, -9.5], ["tree", 18.6, 8.5], ["tree", -18.4, 2], ["tree", 18.5, -3], ["tree", -9, -13], ["tree", 9.5, 13], ["tree", -14, 13.2], ["tree", 14, -13.2],
-        ["bush", -18.5, 8], ["bush", 18.5, -8], ["bush", -6, 13], ["bush", 6, -13], ["rock", -17.5, -12], ["rock", 17.5, 12], ["rock", 12, -13.6], ["rock", -12, 13.6],
-      ];
+      // beyond the fence (the edges of the screen): trees, bushes and rocks all round
+      const around: [KitName, number, number][] = [];
+      for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI * 2 + 0.11;
+        const x = Math.cos(a) * 1.25 * (HALF_W + 2.5);
+        const z = Math.sin(a) * 1.25 * (HALF_D + 2.5);
+        if (Math.abs(x) < 4) continue; // the road runs out both ends
+        around.push([(["tree", "bush", "tree", "rock"] as const)[i % 4], Math.max(-26, Math.min(26, x)), Math.max(-19, Math.min(19, z))]);
+      }
       for (const n of ["tree", "bush", "rock"] as const) scene.add(k.many(n, around.flatMap(([m, x, z], i) => (m === n ? [place(x, z, i * 1.7)] : []))));
     })
     .catch((e) => console.error("kit failed to load", e));
@@ -223,7 +236,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const was = saved[p.id];
     const k = Math.floor(n / 2) % 4;
     if (Array.isArray(was) && was.every(Number.isFinite)) g.position.set(was[0], 0, was[1]);
-    else g.position.set(team ? 5.6 : -5.6, 0, (team ? -1 : 1) * (0.2 + 1.3 * k)); // each team in its own yard, by the road
+    else g.position.set(spawn(team, k).x, 0, spawn(team, k).z); // each team in its own yard, by the road
     g.rotation.y = team ? -Math.PI / 2 : Math.PI / 2; // facing the road
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(RADIUS, 24), new THREE.MeshBasicMaterial({ color: 0x2e2530, transparent: true, opacity: 0.2, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2;
@@ -341,7 +354,6 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const rows: HTMLElement[] = [];
     TEAM_NAMES.forEach((n, t) => {
       rows.push(row(hex(tone(TEAM_COLORS[t]).getHex()), `Team ${n}`, teamScore[t], "team"));
-      for (const [id, a] of avatars) if (a.team === t) rows.push(row(room.players.get(id)?.color ?? "#888", room.players.get(id)?.name ?? "?", a.catches));
     });
     const left = document.createElement("small");
     left.textContent = `Chickens loose: ${loose()}`;
@@ -356,10 +368,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   }
 
   // --- camera: zoom so the whole street fills the stage ---
-  const corners = [
-    ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => new THREE.Vector3(sx * (HALF_W + 0.5), 0, sz * (HALF_D + 0.5)))),
-    ...[-1, 1].flatMap((sx) => [-1, 1].map((sz) => new THREE.Vector3(sx * 15.8, 7.4, sz * 4.3))),
-  ];
+  // the field is the whole screen: frame exactly its four corners
+  const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => new THREE.Vector3(sx * HALF_W, 0, sz * HALF_D)));
   const aim = new THREE.Vector3(0, 0.5, 0);
   const camBase = new THREE.Vector3();
   const setCam = (dist: number) => {
@@ -379,6 +389,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     return e;
   };
   const fit = () => {
+    camera.fov = FOV;
     camera.updateProjectionMatrix();
     let lo = 5;
     let hi = 250;
@@ -386,7 +397,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       const mid = (lo + hi) / 2;
       setCam(mid);
       const e = extent();
-      if ((e[1] - e[0]) / 2 < 0.96 && (e[3] - e[2]) / 2 < 0.96) hi = mid;
+      if ((e[1] - e[0]) / 2 < 1 && (e[3] - e[2]) / 2 < 1) hi = mid;
       else lo = mid;
     }
     setCam(hi);
@@ -586,6 +597,31 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     a.mesh.scale.set(1 + a.squash * 0.25 - stretch * 0.6, 1 - a.squash * 0.35, 1 + stretch + (a.state === "dive" ? 0 : a.squash * 0.1)).multiplyScalar(1.25); // a bit bigger than life: they are small on a whole street
   };
 
+  // --- weather: rain falls, puddles fill; when it stops they soak away into mud ---
+  const DROPS = 1400;
+  const drops = new Float32Array(DROPS * 6);
+  const dropGeo = new THREE.BufferGeometry();
+  dropGeo.setAttribute("position", new THREE.BufferAttribute(drops, 3));
+  const dropMat = new THREE.LineBasicMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0, depthWrite: false });
+  const rainLines = new THREE.LineSegments(dropGeo, dropMat);
+  rainLines.frustumCulled = false;
+  rainLines.visible = false;
+  scene.add(rainLines);
+  const putDrop = (i: number, y = Math.random() * 16) => {
+    const x = (Math.random() * 2 - 1) * (HALF_W + 3);
+    const z = (Math.random() * 2 - 1) * (HALF_D + 3);
+    drops.set([x, y, z, x - 0.12, y + 0.9, z], i * 6);
+  };
+  for (let i = 0; i < DROPS; i++) putDrop(i);
+  const tint = document.createElement("div");
+  tint.style.cssText = "position:absolute;inset:0;pointer-events:none;opacity:0;background:linear-gradient(#1d2a40cc,#2a3a5266 60%,#2a3a5233)";
+  root.insertBefore(tint, hud.isConnected ? hud : null); // under the HUD
+  let rainK = 0; // 0 dry, 1 pouring (eased)
+  let raining = false;
+  let forced: boolean | null = null; // test hook
+  let flash = 0;
+  const say = (text: string, color: string) => pop(0, 3, -HALF_D * 0.35, text, color);
+
   // --- the frame ---
   let lastSave = performance.now();
   const savePos = () => {
@@ -606,6 +642,42 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       }
       st.hour(9.5 + (el / ROUND) * 8); // a bright morning sliding into a golden evening
     } else if (!finish) st.hour(11);
+
+    const el = finish ? (now - t0) / 1000 : t;
+    const want = forced ?? (finish ? RAINS.some(([a, b]) => el >= a && el < b) : t % 50 > 15 && t % 50 < 35);
+    if (want !== raining) {
+      raining = want;
+      if (!over) say(raining ? "Hujan! Rain!" : "Lumpur! Mud!", raining ? "#cfe6ff" : "#c9a27a");
+    }
+    soak(field, raining, dt);
+    wet.update();
+    rainK = THREE.MathUtils.clamp(rainK + (raining ? dt / 2 : -dt / 3), 0, 1);
+    rainLines.visible = rainK > 0.01;
+    dropMat.opacity = 0.55 * rainK;
+    tint.style.opacity = String(Math.max(rainK * 0.55, flash));
+    tint.style.background = flash > rainK * 0.55 ? "#fff" : "linear-gradient(#1d2a40cc,#2a3a5266 60%,#2a3a5233)";
+    flash = Math.max(0, flash - dt * 3);
+    if (rainK > 0.8 && Math.random() < dt * 0.06) (flash = 0.7), (shake = Math.max(shake, 0.3)); // lightning
+    if (rainLines.visible) {
+      for (let i = 0; i < DROPS; i++) {
+        const o = i * 6;
+        const fall = 24 * dt;
+        drops[o] -= 3 * dt * 0.13;
+        drops[o + 3] -= 3 * dt * 0.13;
+        drops[o + 1] -= fall;
+        drops[o + 4] -= fall;
+        if (drops[o + 1] < 0) {
+          if (Math.random() < 0.05 * rainK) burst(drops[o], 0.05, drops[o + 2], 0xcfe6ff, { n: 2, speed: 0.8, up: 1, life: 0.3 });
+          putDrop(i, 14 + Math.random() * 2);
+        }
+      }
+      dropGeo.attributes.position.needsUpdate = true;
+      for (const sp of field.spots) if (sp.water > 0.3 && Math.random() < dt * 4 * rainK) {
+        const a = Math.random() * 6.28;
+        const d = Math.random() * sp.r * sp.water * 0.7;
+        ring(sp.x + Math.cos(a) * d, 0.0, sp.z + Math.sin(a) * d, 0x8fd0f2, 0.35);
+      }
+    }
 
     // cars: a red warning on the road, then the car
     nextCar -= dt;
@@ -995,11 +1067,18 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         if (a && c) Object.assign(c, { state: "held", holder: a }), (a.hold = c);
       },
       field: () => field,
+      rain: (on: boolean | null) => (forced = on),
+      weather: () => ({ raining, rainK }),
       score: () => [...teamScore],
       spawnCar: (lane: number, z: number) => spawnCar(lane, z),
       cars: () => cars.map((c) => ({ lane: c.lane, z: c.z })),
       trees: () => trees.map((tr) => ({ x: tr.disc.x, z: tr.disc.z, nuts: tr.nuts })),
-      bump: (i: number) => ((trees[i].cd = 0), bump(trees[i], performance.now())),
+      bump: (i: number, x?: number, z?: number) => {
+        trees[i].cd = 0;
+        if (x === undefined || z === undefined) return bump(trees[i], performance.now());
+        trees[i].nuts = 3;
+        dropNut(trees[i], [x, z]); // a test drops it on a chosen spot
+      },
       nuts: () => nuts.map((n) => ({ x: n.x, z: n.z, y: n.y, landed: n.landed })),
       warp: (sec: number) => (t0 -= sec * 1000),
     };
@@ -1014,6 +1093,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     hud.remove();
     clock.remove();
     root.querySelectorAll(".pop").forEach((e) => e.remove());
+    tint.remove();
     delete (window as unknown as { __lcg?: object }).__lcg;
   };
 }

@@ -257,7 +257,7 @@ export function shirt(color: number): THREE.Group {
 }
 
 /** The raised diorama field: earth slab with a grass cap, a road with curbs and a dashed centre line, tufts. */
-export function base(scene: THREE.Scene, baseW = 40, baseD = 30) {
+export function base(scene: THREE.Scene, baseW = 54, baseD = 40) {
   const earth = new THREE.Mesh(new RoundedBoxGeometry(baseW, 1.6, baseD, 4, 0.35), clay(0x94544a, { roughness: 0.9, bump: 0.05 }));
   earth.position.y = -0.9;
   const turf = new THREE.Mesh(new RoundedBoxGeometry(baseW + 0.3, 0.32, baseD + 0.3, 4, 0.15), clay(0x61a34d, { roughness: 0.85, bump: 0.04 }));
@@ -276,14 +276,14 @@ export function base(scene: THREE.Scene, baseW = 40, baseD = 30) {
   scene.add(dash);
   // tufts of grass, clear of the road and anything solid
   const blade = (ry: number, tilt: number) => new THREE.ConeGeometry(0.045, 0.32, 4).translate(0, 0.16, 0).rotateZ(tilt).rotateY(ry);
-  const tufts = new THREE.InstancedMesh(mergeGeometries([blade(0, 0.25), blade(2.1, 0.3), blade(4.2, 0.2)]), clay(0x74b85a, { roughness: 0.8, bump: 0 }), 380);
+  const tufts = new THREE.InstancedMesh(mergeGeometries([blade(0, 0.25), blade(2.1, 0.3), blade(4.2, 0.2)]), clay(0x74b85a, { roughness: 0.8, bump: 0 }), 900);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   let n = 0;
-  for (let tries = 0; n < 380 && tries < 2000; tries++) {
+  for (let tries = 0; n < 900 && tries < 5000; tries++) {
     const x = (rnd() * 2 - 1) * (baseW / 2 - 0.4);
     const z = (rnd() * 2 - 1) * (baseD / 2 - 0.4);
     if (Math.abs(x) < ROAD + 0.4 || BOXES.some((b) => Math.abs(x - b.x) < b.w / 2 + 0.3 && Math.abs(z - b.z) < b.d / 2 + 0.3)) continue;
@@ -296,24 +296,25 @@ export function base(scene: THREE.Scene, baseW = 40, baseD = 30) {
   return { earth, turf };
 }
 
-/** Puddles (shiny water that ripples), mud (dark and lumpy) and rocks (every size), drawn flat on the ground. */
+/**
+ * The ground the weather changes, plus the rocks. Each low spot has a water disc and a mud disc, both hidden while dry;
+ * call the returned `update()` each frame to size them from the spots' water and mud levels.
+ */
 export function patches(scene: THREE.Scene, f: Field) {
   const water = new THREE.MeshPhysicalMaterial({ color: 0x6fb6e0, roughness: 0.04, metalness: 0, clearcoat: 1, transparent: true, opacity: 0.82 });
   const mud = clay(0x6b4a33, { roughness: 0.5, bump: 0.12, sheen: 0.2 });
   const stone = clay(tone(0xb8b2a8), { roughness: 0.9, bump: 0.06, flatShading: true });
-  const flat = (p: { x: number; z: number; r: number }, m: THREE.Material, y: number, i: number) => {
+  const flat = (p: { x: number; z: number }, m: THREE.Material, y: number, i: number) => {
     const o = new THREE.Mesh(new THREE.CircleGeometry(1, 28), m);
     o.rotation.x = -Math.PI / 2;
     o.rotation.z = i;
-    o.scale.set(p.r, p.r * (0.7 + 0.25 * Math.sin(i * 7)), 1); // not quite round
     o.position.set(p.x, y, p.z);
     o.receiveShadow = true;
+    o.visible = false;
     scene.add(o);
     return o;
   };
-  const made: THREE.Object3D[] = [];
-  f.mud.forEach((p, i) => made.push(flat(p, mud, 0.02, i + 1)));
-  f.puddles.forEach((p, i) => made.push(flat(p, water, 0.035, i + 11)));
+  const discs = f.spots.map((p, i) => ({ p, mud: flat(p, mud, 0.02, i + 1), water: flat(p, water, 0.035, i + 11), squash: 0.7 + 0.25 * Math.sin(i * 7) }));
   f.rocks.forEach((p) => {
     const o = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 0), stone);
     o.scale.set(p.r, p.r * 0.8, p.r * 0.9);
@@ -321,9 +322,31 @@ export function patches(scene: THREE.Scene, f: Field) {
     o.rotation.set(0.2, p.tilt, 0.1);
     o.castShadow = o.receiveShadow = true;
     scene.add(o);
-    made.push(o);
   });
-  return made;
+  return {
+    update() {
+      for (const d of discs) {
+        for (const [m, level] of [[d.mud, d.p.mud], [d.water, d.p.water]] as const) {
+          m.visible = level > 0.02;
+          m.scale.set(d.p.r * level, d.p.r * level * d.squash, 1); // not quite round
+        }
+      }
+    },
+  };
+}
+
+/** A balai: an open hut, a tile roof on four posts 2.4 m apart, with a lantern hanging in the middle. Centre on y = 0. */
+export function balai(): THREE.Group {
+  const g = new THREE.Group();
+  const post = clay(tone(0x8a6140), { roughness: 0.85 });
+  for (const dx of [-1.2, 1.2]) for (const dz of [-1.2, 1.2]) g.add(box(0.2, 2.5, 0.2, post, dx, 0, dz, 0.03));
+  g.add(box(2.8, 0.14, 2.8, post, 0, 2.45, 0, 0.03));
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.3, 4), clay(0xffffff, { map: tiles(4, 2), roughness: 0.75 }));
+  roof.rotation.y = Math.PI / 4;
+  roof.position.y = 3.2;
+  roof.castShadow = true;
+  g.add(roof, box(1.6, 0.45, 0.5, post, 0, 0, -0.6, 0.04)); // a bench
+  return g;
 }
 
 export const ROAD_END = HALF_D + 3;

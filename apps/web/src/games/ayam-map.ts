@@ -1,10 +1,11 @@
 /**
  * Ayam Rush level data and pure maths (no three.js, so `e2e/ayam-map.mjs` can run it in plain Node).
  * Top view: x to the right, z toward the camera. A road runs along z in the middle; neighbours live either side:
- * team 0 (west) and team 1 (east). The east side is the west side turned half way round, so the game is fair.
+ * team 0 (west) and team 1 (east), four a side. The east side is the west side turned half way round, so the game is fair.
+ * The field is the whole screen: the camera frames exactly this rectangle.
  */
-export const HALF_W = 17;
-export const HALF_D = 11;
+export const HALF_W = 22;
+export const HALF_D = 15.5;
 export const ROAD = 2.2; // half width
 export const RADIUS = 0.4; // a player
 export const HEN_R = 0.22;
@@ -32,8 +33,8 @@ export const GATE = 1.8;
 const FENCE = 0.14;
 /** A coop: its centre, and `s`, the side of the gate (+1 = gate toward +x). Team 0 west, team 1 east. */
 export const PENS = [
-  { x: -6.2, z: -6.2, s: 1 },
-  { x: 6.2, z: 6.2, s: -1 },
+  { x: -8.5, z: -9.5, s: 1 },
+  { x: 8.5, z: 9.5, s: -1 },
 ] as const;
 
 /** Where a chicken counts as "in the coop" (inside the fence, behind the gate posts). */
@@ -63,24 +64,37 @@ const penBoxes = (t: number): Box[] => {
     { x: x - s * 1.4, z, w: 1.4, d: 1.8 }, // the hutch
   ];
 };
-const HOUSE: Box = { x: -12.85, z: 0, w: 5.7, d: 8 }; // concrete below, timber above, the veranda in front; its door faces the road (the model stands at x = -13.2)
-const PARKED: Box = { x: -8.2, z: 1.4, w: 1.8, d: 3.6 };
+/** The house model is built 8 x 5 m and drawn at HOUSE_SCALE, its door (and veranda) toward the road. */
+export const HOUSE_SCALE = 0.7;
+export const HOUSE_AT = [{ x: -18.2, z: -6 }, { x: 18.2, z: 6 }];
+const HOUSE: Box = { x: -17.98, z: -6, w: 3.95, d: 6 }; // concrete below, timber above, the veranda in front
+const PARKED: Box = { x: -13, z: 3, w: 1.8, d: 3.6 };
 export const HOUSES = [HOUSE, turn(HOUSE)];
 export const PARKED_CARS = [PARKED, turn(PARKED)];
 export const BOXES: Box[] = [...HOUSES, ...PARKED_CARS, ...penBoxes(0), ...penBoxes(1)];
 
+/** The balai of each side: an open hut on four posts (the posts are in DISCS; you walk under the roof). */
+export const BALAI = [{ x: -17, z: 10 }, { x: 17, z: -10 }];
+const POSTS = [-1.2, 1.2].flatMap((dx) => [-1.2, 1.2].map((dz): Disc => ({ kind: "post", x: -17 + dx, z: 10 + dz, r: 0.13 })));
+
 const SIDE: Disc[] = [
-  { kind: "tree", x: -9.3, z: -2.6, r: 0.38 }, { kind: "tree", x: -3.9, z: 8.4, r: 0.38 }, { kind: "tree", x: -12.6, z: 7.6, r: 0.38 },
-  { kind: "crate", x: -4.5, z: -2, r: 0.5 }, { kind: "crate", x: -4.5, z: -2.95, r: 0.5 }, { kind: "crate", x: -3.7, z: -2.4, r: 0.5 },
-  { kind: "barrel", x: -4.2, z: 2.2, r: 0.42 }, { kind: "barrel", x: -3.5, z: 3.1, r: 0.42 }, { kind: "barrel", x: -11, z: -8.4, r: 0.42 },
-  { kind: "bush", x: -16.2, z: 6.5, r: 0.55 }, { kind: "bush", x: -16.2, z: -7, r: 0.55 }, { kind: "bush", x: -11.8, z: 9.6, r: 0.55 },
-  { kind: "bush", x: -6.6, z: 10.2, r: 0.55 }, { kind: "bush", x: -10.2, z: -9.8, r: 0.55 }, { kind: "bush", x: -14.8, z: -9.6, r: 0.55 },
-  { kind: "post", x: -9.6, z: 5.6, r: 0.12 }, { kind: "post", x: -4.8, z: 5.6, r: 0.12 }, // the clothesline
-  { kind: "lantern", x: -3.6, z: -4.5, r: 0.2 }, { kind: "lantern", x: -3.6, z: -8, r: 0.2 },
+  { kind: "tree", x: -12, z: -3.5, r: 0.38 }, { kind: "tree", x: -5.5, z: 11, r: 0.38 }, { kind: "tree", x: -20.2, z: 1.5, r: 0.38 },
+  { kind: "tree", x: -10, z: 13, r: 0.38 }, { kind: "tree", x: -20.5, z: -12.5, r: 0.38 },
+  { kind: "crate", x: -5.2, z: -3, r: 0.5 }, { kind: "crate", x: -5.2, z: -3.95, r: 0.5 }, { kind: "crate", x: -4.4, z: -3.4, r: 0.5 },
+  { kind: "crate", x: -14.5, z: -12.8, r: 0.5 },
+  { kind: "barrel", x: -5, z: 4.5, r: 0.42 }, { kind: "barrel", x: -4.3, z: 5.4, r: 0.42 }, { kind: "barrel", x: -14, z: -11.5, r: 0.42 },
+  { kind: "bush", x: -21, z: 8, r: 0.55 }, { kind: "bush", x: -21, z: -2.5, r: 0.55 }, { kind: "bush", x: -14, z: 13.6, r: 0.55 },
+  { kind: "bush", x: -8, z: 13.8, r: 0.55 }, { kind: "bush", x: -12.5, z: -14, r: 0.55 }, { kind: "bush", x: -21.2, z: -9.5, r: 0.55 },
+  { kind: "bush", x: -3.2, z: -13.5, r: 0.55 },
+  { kind: "post", x: -16.5, z: 5.2, r: 0.12 }, { kind: "post", x: -11.5, z: 5.2, r: 0.12 }, // the clothesline
+  { kind: "lantern", x: -5.8, z: -7.7, r: 0.2 }, { kind: "lantern", x: -5.8, z: -11.3, r: 0.2 }, // the coop gate
+  ...POSTS,
 ];
 export const DISCS: Disc[] = [...SIDE, ...SIDE.map(turn)];
 /** The clothesline of each side: the posts (also in DISCS) and the height of the line. */
-export const LINES = [{ x0: -9.6, x1: -4.8, z: 5.6 }, { x0: 9.6, x1: 4.8, z: -5.6 }];
+export const LINES = [{ x0: -16.5, x1: -11.5, z: 5.2 }, { x0: 16.5, x1: 11.5, z: -5.2 }];
+/** Where each team starts: a row by its own side of the road. */
+export const spawn = (team: number, k: number) => ({ x: team ? 7.5 : -7.5, z: (team ? -1 : 1) * (0.3 + 1.4 * (k % 4)) });
 
 /** Circle against boxes and discs: moves `p` out and returns the first thing it pushed against. */
 export function walls(p: { x: number; z: number }, r: number): Box | Disc | undefined {
@@ -123,10 +137,15 @@ export interface Patch {
 export interface Rock extends Patch {
   tilt: number;
 }
-/** The random scenery of one round: water, mud and rocks of every size. */
+/** A low spot in the ground: rain fills it with water (0-1, how much of its size), and as the water soaks away it leaves mud. */
+export interface Spot extends Patch {
+  water: number;
+  mud: number;
+  wait: number; // seconds of rain before this one starts to fill
+}
+/** The random ground of one round: rocks of every size, and the low spots the weather fills. Dry at the start. */
 export interface Field {
-  puddles: Patch[];
-  mud: Patch[];
+  spots: Spot[];
   rocks: Rock[];
 }
 
@@ -148,7 +167,7 @@ export function makeField(seed: number): Field {
       const z = (rnd() * 2 - 1) * (HALF_D - 0.4 - r);
       // off the road, clear of solids, away from the coops and the spawn rows, and not on another patch
       if (Math.abs(x) < ROAD + r + 0.3 || !clear(x, z, r * 0.6 + 0.3) || inPen(x, z, 1.8 + r) >= 0) continue;
-      if (Math.abs(x) < 7 && Math.abs(z - (x < 0 ? 1.8 : -1.8)) < 3) continue;
+      if (Math.abs(x) > 5.5 && Math.abs(x) < 9.5 && (x < 0 ? z : -z) > -1 && (x < 0 ? z : -z) < 6) continue;
       if (all.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r + gap)) continue;
       const p = { x, z, r };
       all.push(p);
@@ -158,16 +177,31 @@ export function makeField(seed: number): Field {
   };
   const make = (n: number, size: () => number, gap: number) => Array.from({ length: n }, () => spot(size(), gap)).filter((p): p is Patch => !!p);
   return {
-    puddles: make(4, () => 0.8 + rnd() * 0.5, 0.3),
-    mud: make(4, () => 0.95 + rnd() * 0.6, 0.3),
-    rocks: make(11, () => (n++ < 3 ? 0.5 + rnd() * 0.3 : n === 5 ? 0.2 : 0.18 + Math.pow(rnd(), 1.6) * 0.27), 0.2).map((p) => ({ ...p, tilt: rnd() * 6.28 })), // three boulders, the rest small
+    spots: make(9, () => 1 + rnd() * 0.8, 0.4).map((p) => ({ ...p, water: 0, mud: 0, wait: rnd() * 8 })),
+    rocks: make(14, () => (n++ < 4 ? 0.5 + rnd() * 0.3 : n === 6 ? 0.2 : 0.18 + Math.pow(rnd(), 1.6) * 0.27), 0.2).map((p) => ({ ...p, tilt: rnd() * 6.28 })), // four boulders, the rest small
   };
 }
 
-/** How fast you can go here: 1 on dry ground, less in a puddle, a lot less in mud. */
+/** The weather, one step: while it rains each spot fills (after its own short wait); when it stops, the water soaks away and leaves as much mud. */
+export function soak(f: Field, raining: boolean, dt: number) {
+  for (const s of f.spots) {
+    if (raining) {
+      s.wait -= dt;
+      if (s.wait <= 0) s.water = Math.min(1, s.water + dt / 9);
+    } else {
+      const d = Math.min(s.water, dt / 5);
+      s.water -= d;
+      s.mud = Math.min(1, s.mud + d * 1.1);
+      if (s.water <= 0) s.wait = (s.x * 7.13 + s.z * 3.7 + 100) % 8; // the next shower fills them in a new order
+    }
+  }
+}
+
+/** How fast you can go here: 1 on dry ground, less in a puddle, a lot less in mud (mud under a puddle is still mud). */
 export function grip(f: Field, x: number, z: number): { k: number; kind: "dry" | "puddle" | "mud" } {
-  if (f.mud.some((p) => Math.hypot(p.x - x, p.z - z) < p.r * 0.92)) return { k: 0.45, kind: "mud" };
-  if (f.puddles.some((p) => Math.hypot(p.x - x, p.z - z) < p.r * 0.92)) return { k: 0.72, kind: "puddle" };
+  const inside = (s: Spot, level: number) => level > 0.15 && Math.hypot(s.x - x, s.z - z) < s.r * level * 0.92;
+  if (f.spots.some((s) => inside(s, s.mud))) return { k: 0.45, kind: "mud" };
+  if (f.spots.some((s) => inside(s, s.water))) return { k: 0.72, kind: "puddle" };
   return { k: 1, kind: "dry" };
 }
 

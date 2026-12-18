@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { expect, waitFor } from "storybook/test";
-import { clear } from "../../src/games/ayam-map";
+import { PENS, clear } from "../../src/games/ayam-map";
 import { ayamRush } from "../../src/games/ayam-rush";
 import { scene, sceneOf, type SceneOptions } from "../harness";
 
@@ -16,12 +16,20 @@ const meta: Meta<SceneOptions> = {
 export default meta;
 type Story = StoryObj<SceneOptions>;
 
-/** A round with four players (two a side). Drag a phone's stick, or click a phone and use WASD; Pounce is the button. */
-export const Round: Story = {};
+/** A round with eight players, four a side (the game is made for 4 vs 4). Drag a phone's stick, or click a phone and use WASD; Pounce is the button. */
+export const Round: Story = { args: { players: 8 } };
 /** The pre-game street: practise the pounce, dodge a car. Chickens put in a coop come out again. */
 export const Lobby: Story = { args: { phase: "lobby" } };
-/** The most players the game takes. */
-export const FullStreet: Story = { args: { players: 8 } };
+/** Two players: the street is big for two. */
+export const Duel: Story = { args: { players: 2 } };
+/** A round in the rain: puddles fill, and when it stops they turn to mud. */
+export const Rain: Story = {
+  args: { players: 8 },
+  play: async () => {
+    await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 });
+    lcg().rain(true);
+  },
+};
 
 type Hooks = {
   pos(id: string): [number, number, number];
@@ -33,11 +41,12 @@ type Hooks = {
   hens(): { x: number; z: number; y: number; state: string; team: number }[];
   park(i: number, x: number, z: number): void;
   give(id: string, i: number): void;
-  field(): { puddles: P[]; mud: P[]; rocks: P[] };
+  field(): { spots: (P & { water: number; mud: number })[]; rocks: P[] };
+  rain(on: boolean | null): void;
   score(): number[];
   spawnCar(lane: number, z: number): void;
   trees(): { x: number; z: number; nuts: number }[];
-  bump(i: number): void;
+  bump(i: number, x?: number, z?: number): void;
   nuts(): { x: number; z: number; y: number; landed: boolean }[];
   warp(sec: number): void;
 };
@@ -71,18 +80,19 @@ export const Playthrough: Story = {
     await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 }); // the street loads on demand
     const A = a.player.id;
     const B = b.player.id;
-    const pen = { x: -6.2, z: -6.2 }; // team 0's coop (A is seat 0), gate toward +x
+    const pen = PENS[0]; // team 0's coop (A is seat 0), gate toward +x
     // a patch of dry, open ground in A's yard for a 4 m run east; the field is random, so if none is left, the story sweeps the way clear
     const open = () => {
       const f = lcg().field();
       const near = (x: number, z: number) => (p: P) => [0, 2, 4].some((dx) => Math.hypot(p.x - x - dx, p.z - z) < p.r + 0.7);
-      for (let z = 8; z >= -1; z -= 0.5)
+      for (let z = 9; z >= 6; z -= 0.5)
         for (let x = -9.5; x <= -6.5; x += 0.5)
-          if ([0, 2, 4].every((dx) => clear(x + dx, z, 0.8)) && ![...f.puddles, ...f.mud, ...f.rocks].some(near(x, z))) return { x, z };
-      for (const k of ["puddles", "mud", "rocks"] as const) f[k] = f[k].filter((p) => !near(-8, 7)(p));
-      return { x: -8, z: 7 };
+          if ([0, 2, 4].every((dx) => clear(x + dx, z, 0.8)) && ![...f.spots, ...f.rocks].some(near(x, z))) return { x, z };
+      for (const k of ["spots", "rocks"] as const) (f[k] as P[]) = f[k].filter((p) => !near(-8, 8)(p));
+      return { x: -8, z: 8 };
     };
     const faceEast = (id: string) => lcg().face(id, Math.PI / 2);
+    lcg().rain(false); // no showers until the weather step: puddles and mud would change the runs
 
     await step("walk with the stick", async () => {
       const o = open();
@@ -138,7 +148,8 @@ export const Playthrough: Story = {
     });
 
     await step("run into a rock: you fall, and drop what you carry", async () => {
-      const r = lcg().field().rocks[0];
+      const rocks = lcg().field().rocks;
+      const r = rocks.find((o) => [2.4, 1.6, 0.8].every((d) => clear(o.x - d, o.z, 0.45))) ?? rocks[0]; // one with a clear run-up from the west
       lcg().teleport(A, r.x - 2.4, r.z);
       lcg().give(A, 2);
       faceEast(A);
@@ -152,19 +163,23 @@ export const Playthrough: Story = {
       const i = 0;
       const t = lcg().trees()[i];
       lcg().teleport(B, t.x + 5, t.z + 5);
-      lcg().bump(i);
-      await until(() => expect(lcg().nuts().length).toBeGreaterThan(0), { timeout: SLOW });
-      const n = lcg().nuts()[0];
-      lcg().teleport(A, n.x, n.z);
+      lcg().teleport(A, t.x + 1.3, t.z); // clear of the trunk
+      lcg().bump(i, t.x + 1.3, t.z); // ...and the coconut comes down right there
       await until(() => expect(lcg().state(A)).toBe("down"), { timeout: SLOW });
     });
 
-    await step("mud and water slow you down", async () => {
+    await step("rain fills the low spots with puddles; when it stops they turn to mud", async () => {
       const f = lcg().field();
-      lcg().teleport(A, f.mud[0].x, f.mud[0].z);
-      expect(lcg().surface(A)).toBe("mud");
-      lcg().teleport(A, f.puddles[0].x, f.puddles[0].z);
+      const sp = f.spots[0];
+      lcg().teleport(A, sp.x, sp.z);
+      expect(lcg().surface(A)).toBe("dry"); // dry until it rains
+      lcg().rain(true);
+      await until(() => expect(sp.water).toBeGreaterThan(0.6), { timeout: SLOW * 2 });
       expect(lcg().surface(A)).toBe("puddle");
+      lcg().rain(false);
+      await until(() => expect(sp.mud).toBeGreaterThan(0.6), { timeout: SLOW * 2 });
+      expect(lcg().surface(A)).toBe("mud");
+      lcg().rain(null);
     });
 
     await step("time runs out: the summary lists everyone and names a winning coop", async () => {

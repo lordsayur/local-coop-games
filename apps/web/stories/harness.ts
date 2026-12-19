@@ -13,6 +13,13 @@ export interface Pad {
   up(label: string): void;
   /** Press and release a button by its declared label (what the game named it, even while it shows another word). */
   tap(label: string, ms?: number): Promise<void>;
+  /**
+   * Put a finger on a limb pad (`data-limbs`, e.g. "lh", or a seam "lh lf") at its centre, or move the one already
+   * there, to dx,dy deck heights from where it went down (y down). Each pad is its own finger. Held until `letgo`.
+   */
+  limb(limbs: string, dx: number, dy: number): void;
+  /** Lift the finger from a limb pad, where it is now. */
+  letgo(limbs: string): void;
 }
 export interface Scene {
   el: HTMLElement;
@@ -40,8 +47,8 @@ Element.prototype.setPointerCapture = function (id) {
   }
 };
 
-const ptr = (el: Element, type: string, x: number, y: number) =>
-  el.dispatchEvent(new PointerEvent(type, { pointerId: 100, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true }));
+const ptr = (el: Element, type: string, x: number, y: number, id = 100) =>
+  el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", isPrimary: id === 100, clientX: x, clientY: y, bubbles: true }));
 
 let stop: Cleanup | undefined;
 /** Stop the current scene's game loop and controllers. Wired to Storybook's `beforeEach` in preview.ts. */
@@ -113,6 +120,8 @@ export function scene(game: Game, o: SceneOptions): Scene {
       return [r.left + r.width / 2 + (x * r.width) / 2, r.top + r.height / 2 + (y * r.height) / 2];
     };
     const held = new Set<Element>();
+    const limbPad = (limbs: string) => phone.querySelector<HTMLElement>(`.limb[data-limbs="${limbs}"]`)!;
+    const fingers = new Map<Element, { id: number; from: [number, number]; at: [number, number] }>(); // a finger per limb pad
     const pad: Pad = {
       player: p,
       el: phone,
@@ -132,6 +141,26 @@ export function scene(game: Game, o: SceneOptions): Scene {
         pad.down(label);
         await new Promise((r) => setTimeout(r, ms));
         pad.up(label);
+      },
+      limb(limbs, dx, dy) {
+        const b = limbPad(limbs);
+        let f = fingers.get(b);
+        if (!f) {
+          const from = at(b, 0, 0);
+          f = { id: 101 + [...phone.querySelectorAll(".limb")].indexOf(b), from, at: from };
+          fingers.set(b, f);
+          ptr(b, "pointerdown", ...from, f.id);
+        }
+        const h = phone.querySelector<HTMLElement>(".deck")!.clientHeight;
+        f.at = [f.from[0] + dx * h, f.from[1] + dy * h];
+        ptr(b, "pointermove", ...f.at, f.id);
+      },
+      letgo(limbs) {
+        const b = limbPad(limbs);
+        const f = fingers.get(b);
+        if (!f) return;
+        fingers.delete(b);
+        ptr(b, "pointerup", ...f.at, f.id);
       },
     };
     s.pads.push(pad);

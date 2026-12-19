@@ -33,6 +33,34 @@ export interface Feedback {
 }
 
 /**
+ * Shows what the host tells this phone (`Feedback`) on the deck: puts a note in `zones.mid` and returns `[apply, stop]`.
+ * `apply(raw)` shows one message (host data: still only ever text and a checked colour; `btns` are the controls a label or
+ * flash can name), `stop` removes the note and the tint. For `controls()` and for a game's own controller.
+ */
+export function feedback(zones: Zones, btns: ReadonlyMap<string, HTMLElement>): [apply: (raw: unknown) => void, stop: Cleanup] {
+  const deck = zones.mid.parentElement;
+  const note = document.createElement("b");
+  note.className = "pad-note";
+  note.setAttribute("role", "status");
+  zones.mid.append(note);
+  const apply = (raw: unknown) => {
+    const f = raw as Feedback | null;
+    if (!f || typeof f !== "object") return;
+    if (f.label && typeof f.label === "object")
+      for (const [id, text] of Object.entries(f.label)) {
+        const b = btns.get(id);
+        if (b && typeof text === "string" && b.textContent !== text) (b.textContent = text.slice(0, 12)), b.setAttribute("aria-label", text.slice(0, 12));
+      }
+    const fb = typeof f.flash === "string" ? btns.get(f.flash) : undefined;
+    if (fb) fb.classList.remove("flash"), void fb.offsetWidth, fb.classList.add("flash"); // restart the blink
+    if (typeof f.note === "string") (note.textContent = f.note.slice(0, 24)), note.classList.remove("show"), void note.offsetWidth, note.classList.add("show");
+    if (typeof f.tint === "string" && /^#[0-9a-f]{6}$/i.test(f.tint)) deck?.style.setProperty("--tint", f.tint);
+    if (typeof f.buzz === "number" && f.buzz > 0) navigator.vibrate?.(Math.min(400, f.buzz));
+  };
+  return [apply, () => (deck?.style.removeProperty("--tint"), note.remove())];
+}
+
+/**
  * A controller of sticks and buttons. Where things go is decided here, not per game, so every
  * game feels the same under the thumbs:
  *   one stick               → left
@@ -152,26 +180,8 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
       if (buttons.length) put(zones.right, cluster());
     } else if (buttons.length) put(zones.right, cluster());
 
-    // what the game tells this phone (host data: still only ever text and a checked colour)
-    const deck = zones.mid.parentElement;
-    const note = document.createElement("b");
-    note.className = "pad-note";
-    note.setAttribute("role", "status");
-    put(zones.mid, note);
-    link.onData = (raw) => {
-      const f = raw as Feedback | null;
-      if (!f || typeof f !== "object") return;
-      if (f.label && typeof f.label === "object")
-        for (const [id, text] of Object.entries(f.label)) {
-          const b = btns.get(id);
-          if (b && typeof text === "string" && b.textContent !== text) (b.textContent = text.slice(0, 12)), b.setAttribute("aria-label", text.slice(0, 12));
-        }
-      const fb = typeof f.flash === "string" ? btns.get(f.flash) : undefined;
-      if (fb) fb.classList.remove("flash"), void fb.offsetWidth, fb.classList.add("flash"); // restart the blink
-      if (typeof f.note === "string") (note.textContent = f.note.slice(0, 24)), note.classList.remove("show"), void note.offsetWidth, note.classList.add("show");
-      if (typeof f.tint === "string" && /^#[0-9a-f]{6}$/i.test(f.tint)) deck?.style.setProperty("--tint", f.tint);
-      if (typeof f.buzz === "number" && f.buzz > 0) navigator.vibrate?.(Math.min(400, f.buzz));
-    };
+    const [apply, quiet] = feedback(zones, btns);
+    link.onData = apply;
 
     // ~30 Hz, only when something changed; releasing always sends the neutral state
     const timer = setInterval(() => {
@@ -180,7 +190,7 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
 
     return () => {
       link.onData = () => {};
-      deck?.style.removeProperty("--tint");
+      quiet();
       clearInterval(timer);
       cleanups.forEach((c) => c());
       made.forEach((el) => el.remove());

@@ -10,6 +10,7 @@ import { quality } from "./index";
 
 export interface Stage {
   scene: THREE.Scene;
+  /** The camera of the first (or only) view. */
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;
   /** The floor plane at y = 0 (a game may move it, e.g. down under a raised diorama base). */
@@ -25,6 +26,12 @@ export interface Stage {
   dark(): number;
   /** Jump straight to midday (false) or late night (true). */
   night(on: boolean): void;
+  /**
+   * Split the screen into n views side by side (1 = the whole screen, the default), each with its own camera, and
+   * return the cameras left to right (the first is `camera`; a new one starts where it is). One scene and one sun
+   * shadow for all; each view pays for its own post-processing. Call it again any time to change n.
+   */
+  views(n: number): THREE.PerspectiveCamera[];
   dispose(): void;
 }
 
@@ -71,6 +78,19 @@ void main() {
   c += vec3(step(0.9978, hash(g)) * smoothstep(0.0, 0.25, h) * (0.5 + 0.5 * hash(g + 1.0))) * night * 0.8;
   gl_FragColor = vec4(c, 1.0);
 }`;
+// Night vision (the Purkinje shift): in moonlight the eye loses colour and sees blue. Linear, before tone mapping.
+// Each view's ShaderPass gets its own copy of these uniforms.
+const SCOTOPIC = {
+  uniforms: { tDiffuse: { value: null }, night: { value: 0 } },
+  vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float night; varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(tDiffuse, vUv);
+        float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+        float k = night * (1.0 - smoothstep(0.15, 1.2, l)); // bright lamps keep their colour
+        gl_FragColor = vec4(mix(c.rgb, l * vec3(0.7, 0.85, 1.15), k * 0.45), c.a); // a shift, not grey: grass stays green
+      }`,
+};
 
 /**
  * A lit stage for kit pieces and for any game's prototype, lit like the real sky. A physical (Preetham) sky with
@@ -83,6 +103,7 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false; // drawn once a frame (below), not again for AO's pass or a second view
   renderer.toneMapping = THREE.NeutralToneMapping; // keeps base colours saturated (ACES washes them out)
   renderer.toneMappingExposure = 1.0;
   root.append(renderer.domElement);
@@ -155,29 +176,39 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
   scene.add(sun, sun.target, ground);
   scene.fog = new THREE.Fog(0xffffff, 60, 220);
 
+  // A view = a camera and its own post chain (the passes hold the camera and per-view targets), drawn into its
+  // slice of the canvas. One view fills the screen; split screen is several side by side.
+  interface View {
+    cam: THREE.PerspectiveCamera;
+    composer: EffectComposer;
+    ao: GTAOPass;
+    bloom: UnrealBloomPass;
+    scotopic: ShaderPass;
+    x: number; // left edge and width, CSS px
+    w: number;
+  }
+  let isLite = false;
+  const view = (cam: THREE.PerspectiveCamera): View => {
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, cam));
+    const ao = new GTAOPass(scene, cam, 256, 256);
+    ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1, scale: 1 });
+    ao.blendIntensity = 0.85;
+    composer.addPass(ao);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.5, 0.9);
+    composer.addPass(bloom);
+    const scotopic = new ShaderPass(SCOTOPIC);
+    composer.addPass(scotopic);
+    composer.addPass(new OutputPass());
+    ao.enabled = bloom.enabled = !isLite;
+    return { cam, composer, ao, bloom, scotopic, x: 0, w: 1 };
+  };
+  const drop = (v: View) => {
+    for (const p of v.composer.passes) p.dispose();
+    v.composer.dispose();
+  };
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
-  const composer = new EffectComposer(renderer);
-  composer.addPass(new RenderPass(scene, camera));
-  const ao = new GTAOPass(scene, camera, 256, 256);
-  ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1, scale: 1 });
-  ao.blendIntensity = 0.85;
-  composer.addPass(ao);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.5, 0.9);
-  composer.addPass(bloom);
-  // Night vision (the Purkinje shift): in moonlight the eye loses colour and sees blue. Linear, before tone mapping.
-  const scotopic = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, night: { value: 0 } },
-    vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float night; varying vec2 vUv;
-      void main() {
-        vec4 c = texture2D(tDiffuse, vUv);
-        float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-        float k = night * (1.0 - smoothstep(0.15, 1.2, l)); // bright lamps keep their colour
-        gl_FragColor = vec4(mix(c.rgb, l * vec3(0.7, 0.85, 1.15), k * 0.45), c.a); // a shift, not grey: grass stays green
-      }`,
-  });
-  composer.addPass(scotopic);
-  composer.addPass(new OutputPass());
+  const list = [view(camera)];
 
   const sunDir = new THREE.Vector3();
   const moonDir = nu.moonDir.value;
@@ -219,8 +250,6 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
     const fall = sun.intensity * Math.max(sun.position.y / 40, 0) + 0.35;
     renderer.toneMappingExposure = THREE.MathUtils.clamp(Math.sqrt(3.2 / fall), 1, 3.2);
     scene.environmentIntensity = 0.16 + 0.84 * darkness; // twilight: the sky, not the sun, lights the ground
-    scotopic.uniforms.night.value = nu.night.value; // the physical sky is bright; the night layer is not
-    bloom.strength = 0.05 + 0.45 * darkness;
     if (Math.abs(e - lastE) > 2) (bakeIn = 0), (fresh = true); // a jump in time (not the steady arc): refresh the light at once
     lastE = e;
   };
@@ -231,12 +260,16 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
   const resize = () => {
     const w = root.clientWidth || 1;
     const h = root.clientHeight || 1;
-    renderer.setSize(w, h);
-    composer.setSize(w, h);
+    renderer.setSize(w, h); // also puts the viewport back to the whole canvas
     const pr = renderer.getPixelRatio();
-    ao.setSize((w * pr) / 2, (h * pr) / 2); // AO is soft: half resolution is enough and halves its cost
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    list.forEach((v, i) => {
+      v.x = Math.round((w * i) / list.length);
+      v.w = Math.round((w * (i + 1)) / list.length) - v.x;
+      v.composer.setSize(v.w, h);
+      v.ao.setSize((v.w * pr) / 2, (h * pr) / 2); // AO is soft: half resolution is enough and halves its cost
+      v.cam.aspect = v.w / h;
+      v.cam.updateProjectionMatrix();
+    });
   };
   const observer = new ResizeObserver(resize);
   observer.observe(root);
@@ -248,10 +281,10 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
   // adaptive quality: from 1 s to 3 s in, look at the median frame time (load hitches are outliers). Over 1/30 s,
   // go lite for good: no AO or bloom, no sheen on new materials, a smaller shadow map, fewer environment bakes. Lit the same, just cheaper.
   const times: number[] = [];
-  let probing = true;
+  let probing = !new URLSearchParams(location.search).has("lite"); // ?lite (e2e on software GL) skips the probe: lite from frame 0
   const lite = () => {
-    quality.lite = true;
-    ao.enabled = bloom.enabled = false;
+    quality.lite = isLite = true;
+    for (const v of list) v.ao.enabled = v.bloom.enabled = false;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
@@ -260,7 +293,12 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
     // Materials already built keep their sheen: turning it off changes their shaders, and recompiling every one at
     // once froze a slow machine for seconds (it is the slow machines that come here). New ones skip it (`clay()`).
   };
-  const tick = () => {
+  if (!probing) lite();
+  let last = 0;
+  const tick = (now = performance.now()) => {
+    // no frames nobody sees (hidden tab) and, in lite, at most ~30/s: dt accumulates, so game time stays real
+    if (document.hidden || (quality.lite && now - last < 30)) return void (raf = requestAnimationFrame(tick));
+    last = now;
     const raw = clock.getDelta();
     const dt = Math.min(raw, 0.25); // games step their physics finely: up to 4 fps the game keeps real time
     if (probing && clock.elapsedTime > 1) {
@@ -272,8 +310,6 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
     }
     for (const f of frames) f(dt, clock.elapsedTime);
     if (su.time) su.time.value = clock.elapsedTime;
-    sky.position.copy(camera.position);
-    nightSky.position.copy(camera.position);
     if ((bakeIn -= dt) <= 0) {
       su.showSunDisc.value = 0; // the disc is a point light already: in the environment it only blows out speculars
       caps.reverse(); // the newer capture becomes the older one
@@ -291,7 +327,18 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
       cube.texture.needsPMREMUpdate = true;
       blendIn = blendEvery;
     }
-    composer.render();
+    // The sun's shadow does not depend on the view: the first scene render draws it, the rest reuse it. (The sky
+    // captures above have no light, so they leave the flag alone.)
+    renderer.shadowMap.needsUpdate = true;
+    const h = root.clientHeight || 1;
+    for (const v of list) {
+      sky.position.copy(v.cam.position); // the sky domes stay centred on whoever looks at them
+      nightSky.position.copy(v.cam.position);
+      v.scotopic.uniforms.night.value = nu.night.value; // the physical sky is bright; the night layer is not
+      v.bloom.strength = 0.05 + 0.45 * darkness;
+      if (list.length > 1) renderer.setViewport(v.x, 0, v.w, h), renderer.setScissor(v.x, 0, v.w, h);
+      v.composer.render();
+    }
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
@@ -305,6 +352,19 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
     hour,
     dark: () => darkness,
     night,
+    views(n) {
+      n = Math.max(1, Math.round(n));
+      while (list.length < n) {
+        const cam = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
+        cam.position.copy(camera.position);
+        cam.quaternion.copy(camera.quaternion);
+        list.push(view(cam));
+      }
+      while (list.length > n) drop(list.pop()!);
+      renderer.setScissorTest(list.length > 1); // without it each view's last pass clears the whole canvas
+      resize();
+      return list.map((v) => v.cam);
+    },
     dispose() {
       cancelAnimationFrame(raf);
       observer.disconnect();
@@ -317,7 +377,7 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
       cube.dispose();
       for (const t of caps) t.dispose();
       blendMat.dispose();
-      composer.dispose();
+      for (const v of list) drop(v);
       renderer.dispose();
       renderer.domElement.remove();
     },

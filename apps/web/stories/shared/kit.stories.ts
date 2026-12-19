@@ -11,12 +11,15 @@ interface Args {
   spin: boolean;
   /** Time of day, 0-24 (overrides `night`); -1 = use `night`. */
   hour: number;
+  /** Two views side by side (the front and the back of the lineup): the stage's split screen. */
+  split: boolean;
 }
 /** What the story exposes to its `play` test. */
 interface Kit {
   size: Record<string, THREE.Vector3>;
   min: Record<string, number>;
   particles: Particles;
+  views: number;
 }
 
 // where each piece stands in the lineup: [name, x, z] (metres); small things in front, big ones behind
@@ -29,12 +32,12 @@ const GOLD = 0xffd86b;
 const meta: Meta<Args> = {
   title: "Kit/Prototype objects",
   parameters: { layout: "fullscreen" },
-  args: { night: false, spin: true, hour: -1 },
+  args: { night: false, spin: true, hour: -1, split: false },
   argTypes: { hour: { control: { type: "range", min: -1, max: 24, step: 0.1 } } },
   render: (args) => {
     const el = document.createElement("div");
     el.style.cssText = "position:relative;width:100%;height:100vh;overflow:hidden";
-    const kit: Kit = { size: {}, min: {}, particles: undefined as unknown as Kit["particles"] };
+    const kit: Kit = { size: {}, min: {}, particles: undefined as unknown as Kit["particles"], views: 0 };
     Object.assign(el, { kit });
     const labels = new Map<THREE.Object3D, HTMLElement>();
 
@@ -44,6 +47,12 @@ const meta: Meta<Args> = {
       const st = stage(el, args.hour >= 0 ? { hour: args.hour } : { night: args.night });
       st.camera.position.set(0, 10, 25);
       st.camera.lookAt(0, 1.2, -1);
+      if (args.split) {
+        const back = st.views(2)[1];
+        back.position.set(0, 7, -22);
+        back.lookAt(0, 1.2, 1);
+      }
+      kit.views = args.split ? 2 : 1;
       const parts = new Particles(st.scene);
       kit.particles = parts;
       const lib = await loadKit();
@@ -71,9 +80,10 @@ const meta: Meta<Args> = {
         // the coin sparkles now and then: the pickup effect every game can reuse
         sparkle -= dt;
         if (sparkle <= 0) (sparkle = 1.2), parts.burst(new THREE.Vector3(AT[0][1], 0.5, AT[0][2]), GOLD, { n: 18, speed: 1.6, up: 2.2 });
+        const w = el.clientWidth / kit.views; // labels follow the first view
         for (const [o, tag] of labels) {
           v.set(o.position.x, -0.35, o.position.z + 1.2).project(st.camera);
-          tag.style.left = `${((v.x + 1) / 2) * el.clientWidth}px`;
+          tag.style.left = `${((v.x + 1) / 2) * w}px`;
           tag.style.top = `${((1 - v.y) / 2) * el.clientHeight}px`;
         }
       });
@@ -100,6 +110,15 @@ export const Day: Story = {};
 export const Sunset: Story = { args: { hour: 17.3 } };
 /** The same under the moon: the coin's glow and the bloom show up. */
 export const Night: Story = { args: { night: true } };
+/** Split screen: the lineup from the front (left) and from behind (right), one scene, one sun, one shadow. */
+export const Split: Story = {
+  args: { split: true, spin: false },
+  play: async ({ canvasElement }) => {
+    const kit = (canvasElement.firstElementChild as unknown as { kit: Kit }).kit;
+    await waitFor(() => expect(Object.keys(kit.size)).toHaveLength(KIT.length), { timeout: 15000 });
+    expect(kit.views).toBe(2);
+  },
+};
 
 /** Every piece loads, stands on the ground the right way up and is the size it was modelled; particles work. */
 export const Check: Story = {

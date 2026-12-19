@@ -996,3 +996,167 @@ header .ready {
     transform: translate(-50%, -230%) scale(1);
   }
 }
+
+/* Panjat Kelapa: a pad per limb (hands yellow, feet coral, the "both" seam lilac), see panjat-kelapa.ts */
+.limb {
+  width: min(200px, 52vh);
+  height: min(200px, 52vh);
+  padding: 0;
+  border-radius: 28px;
+  background: var(--sheen), var(--accent);
+  box-shadow: 0 8px 0 var(--accent-edge), 0 14px 20px #0004;
+  color: var(--ink);
+  font-size: 1.2rem;
+  font-weight: 900;
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+.limb span {
+  display: inline-block;
+  pointer-events: none;
+}
+.limb.foot {
+  background: var(--sheen), var(--coral);
+  box-shadow: 0 8px 0 var(--coral-edge), 0 14px 20px #0004;
+}
+.limb.small {
+  width: min(190px, 44vh);
+  height: 27vh;
+  border-radius: 20px;
+}
+.limb.seam {
+  width: min(190px, 44vh);
+  height: 11vh;
+  border-radius: 999px;
+  background: var(--sheen), var(--lilac);
+  box-shadow: 0 5px 0 var(--lilac-edge);
+  font-size: 0.9rem;
+}
+.zone:has(.seam) {
+  gap: 0.4rem;
+}
+.limb.down {
+  transform: translateY(6px);
+  box-shadow: 0 2px 0 #0006;
+  filter: brightness(1.12);
+}
+.limb.flash {
+  animation: pad-flash 0.45s ease-out;
+}
+
+/* Panjat Kelapa: one panel per climber (height, who drives which limb, balance, the jump) */
+.hud.climb {
+  min-width: 230px;
+  max-width: 280px;
+  gap: 0.35rem;
+}
+.hud.climb.left {
+  right: auto;
+  left: 1rem;
+}
+.hud.climb .name::before {
+  /* the team colour as a dot, like .hud .team i: dark blue text would vanish on the dark panel */
+  content: "";
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 2px 0 #0006;
+}
+.hud.climb .meter {
+  position: relative;
+  display: block;
+  height: 12px;
+  margin: 0.3rem 0.5rem 0.2rem;
+  border-radius: 999px;
+  background: var(--surface2);
+}
+.hud.climb .meter i {
+  position: absolute;
+  top: -4px;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  border-radius: 50%;
+  transform: none;
+  background: var(--c);
+  box-shadow: 0 2px 0 #0006;
+}
+.hud.climb .meter .rival {
+  width: 14px;
+  height: 14px;
+  top: -1px;
+  margin-left: -7px;
+  background: var(--muted);
+  opacity: 0.8;
+}
+.hud.climb .meter .tick {
+  top: 0;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  border-radius: 0;
+  background: var(--edge);
+  box-shadow: none;
+}
+.hud.climb .meter::after {
+  content: "🥥";
+  position: absolute;
+  right: -0.9rem;
+  top: -0.45rem;
+}
+.hud.climb .chips {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+}
+.hud.climb .chips span {
+  overflow: hidden;
+  padding: 0.15rem 0.45rem;
+  border-radius: 8px;
+  background: var(--surface2);
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.65;
+}
+.hud.climb .chips span.armed {
+  opacity: 1;
+}
+.hud.climb .chips span.on {
+  background: var(--c);
+  color: var(--ink);
+}
+.hud.climb .chips span.stung {
+  outline: 2px solid var(--coral);
+}
+.hud.climb .bal {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface2);
+}
+.hud.climb .bal i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  transform: none;
+  box-shadow: none;
+}
+.hud.climb small {
+  margin: 0;
+}
+.hud.climb .spring.on {
+  color: var(--good);
+  font-weight: 900;
+}
+.hud.climb .tip {
+  color: var(--accent-text);
+  font-size: 0.95rem;
+  font-weight: 900;
+}

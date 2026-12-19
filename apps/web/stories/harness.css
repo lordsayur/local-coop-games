@@ -17,3 +17,8 @@ html, body { overflow: auto; height: auto; }
 .sb-phone .buttons { gap: 0.4rem; }
 .sb-results { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; background: #000a; color: #fff; text-align: center; }
 .sb-results ol { text-align: left; }
+.sb-phone .limb { width: 96px; height: 96px; border-radius: 18px; font-size: 0.75rem; }
+.sb-phone .limb.small { width: 92px; height: 42px; border-radius: 12px; }
+.sb-phone .limb.seam { width: 92px; height: 16px; font-size: 0.6rem; }
+.sb-phone .zone:has(.seam) { gap: 4px; }
+.sb-phone .hint { font-size: 0.75rem; }

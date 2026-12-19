@@ -75,7 +75,7 @@ export function bake<T extends THREE.Object3D>(g: T, deep = true): T {
   each((o) => {
     if (!(o instanceof THREE.Mesh) || o.name || Array.isArray(o.material)) return;
     const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld));
-    for (const k of Object.keys(geo.attributes)) if (k !== "position" && k !== "normal" && k !== "uv") geo.deleteAttribute(k);
+    for (const k of Object.keys(geo.attributes)) if (k !== "position" && k !== "normal" && k !== "uv" && !(k === "color" && o.material.vertexColors)) geo.deleteAttribute(k); // a vertex-coloured material keeps its colours
     if (!geo.attributes.uv) geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
     geo.clearGroups();
     const key = `${o.material.uuid}:${+o.castShadow}${+o.receiveShadow}`;

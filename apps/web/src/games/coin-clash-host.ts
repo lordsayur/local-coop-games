@@ -273,7 +273,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (avatars.has(p.id) || (finish && !p.inRound)) return; // late joiners wait for the next round
     const n = avatars.size;
     const team = teamMode ? n % 2 : -1;
-    const fig = buddy(p.color, team >= 0 ? TEAMS[team].color : 0xffd661);
+    const mark = team >= 0 ? TEAMS[team].color : 0xffd661;
+    const fig = buddy({ shirt: p.color, stripes: 0xf3eee4, cap: mark, strap: mark, shorts: 0xc9a86e, hem: 0.27 }); // river lads: striped tee, shorts rolled up to wade
     const g = fig.root;
     // see-through copies drawn over everything, shown while a tower hides the player
     const ghostMat = new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.5, depthTest: false, depthWrite: false });

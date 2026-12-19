@@ -247,7 +247,7 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
   const tipGeo = new THREE.SphereGeometry(0.11, 14, 10);
   const ghostGeo = new THREE.SphereGeometry(0.17, 14, 10); // a halo round the hand's ball
   const climbs: Climb[] = TX.map((_, i) => {
-    const fig = buddy(TEAM_COLORS[i], 0xffd661, false);
+    const fig = buddy({ shirt: TEAM_COLORS[i], shorts: 0x4a4f5c, strap: 0x3fae6a, sling: true }); // the climber: rope across the chest, parang at the hip
     const cap = hat(i); // the team's hat: seen from behind it is what says which climber is which
     if (!i) {
       // the terendak hangs on its back by the cord (worn, its brim hid the hands), in plain straw: blue, it read as a shell

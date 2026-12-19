@@ -304,7 +304,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (avatars.has(p.id) || (finish && !p.inRound)) return; // late joiners wait for the next round
     const n = avatars.size;
     const team = n % 2;
-    const fig = buddy(TEAM_COLORS[team], p.color, false);
+    const fig = buddy({ shirt: TEAM_COLORS[team], strap: p.color, shorts: 0x6b5a45, hem: 0.15, towel: 0xf1ebdc, moustache: true }); // pakcik in the yard: towel round the neck, three-quarter shorts
     fig.body.add(hat(team)); // seen from above the hat is what shows most: it says the team, the ring at your feet and your name say which one is you
     bake(fig.body, false); // bean, head, face and hat: one mesh per material (arms and legs still swing)
     const g = fig.root;

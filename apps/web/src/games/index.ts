@@ -3,6 +3,7 @@ import type { Link, Room, Welcome } from "../net";
 import { coinClash } from "./coin-clash";
 import { ayamRush } from "./ayam-rush";
 import { panjatKelapa } from "./panjat-kelapa";
+import { tambangRush } from "./tambang-rush";
 
 export type Cleanup = () => void;
 export type { InputState, Zones };
@@ -52,4 +53,4 @@ export interface Game {
   };
 }
 
-export const games: Game[] = [coinClash, ayamRush, panjatKelapa];
+export const games: Game[] = [coinClash, ayamRush, panjatKelapa, tambangRush];

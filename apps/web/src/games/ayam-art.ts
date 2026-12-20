@@ -6,7 +6,7 @@ import { BOULDER, BOXES, CAR, GATE, HALF_D, PEN_D, PEN_W, PENS, ROAD, type Field
 
 /** Models for Ayam Rush, built from boxes and spheres in the kit's clay look (the kit has no house, car or chicken). */
 
-const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0, r = 0.03) => {
+export const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0, r = 0.03) => {
   const o = new THREE.Mesh(r > 0 ? new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.2, h / 2.2, d / 2.2)) : new THREE.BoxGeometry(w, h, d), m);
   o.position.set(x, y + h / 2, z);
   o.castShadow = o.receiveShadow = true;
@@ -32,7 +32,7 @@ const paint = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void
   t.anisotropy = 4;
   return t;
 };
-const planks = (rx: number, ry: number, base = ["#a97449", "#9c6a42", "#b07d51", "#946339"]) =>
+export const planks = (rx: number, ry: number, base = ["#a97449", "#9c6a42", "#b07d51", "#946339"]) =>
   paint(128, 64, (g) => {
     for (let i = 0; i < 8; i++) {
       g.fillStyle = base[i % base.length];
@@ -43,7 +43,7 @@ const planks = (rx: number, ry: number, base = ["#a97449", "#9c6a42", "#b07d51",
       g.fillRect(i * 16 + 7, (i * 23) % 50, 1, 9); // a grain mark
     }
   }, rx, ry);
-const tiles = (rx: number, ry: number) =>
+export const tiles = (rx: number, ry: number) =>
   paint(64, 64, (g) => {
     for (let i = 0; i < 4; i++) {
       g.fillStyle = i % 2 ? "#c4623a" : "#cf6e43";

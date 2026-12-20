@@ -82,6 +82,21 @@ exists.
   each limb, drawn over everything, and a halo where a free limb would grab; Biru's terendak hangs on its back; a HUD per climber), 180 s
   round; the lobby is practice. Dev-only `window.__lcg` hooks (`climbers`, `roles`, `views`, `place`, `pose`, `arm`, `warp`, `events`,
   `calls`, `sfx`) drive `stories/panjat-kelapa` (Playthrough, Pads, Race, RaceDuo, Solo, Lobby). Check: `e2e/panjat-map.mjs`.
+- Tambang Rush (`games/tambang*.ts`, id `tambang-rush`, plan in `PLAN-tambang-rush.md`): water taxis on a Brunei river, 80x45, modes Free for all
+  and Teams (Biru/Kuning by join order, fares pooled, a teammate's bump throws nobody). Town wharf with 5 tambing on the west; 5 Kampong Ayer groups
+  (stilt decks, 2 tambing each, one per side) east, channels between and behind; 6 low titi you pass under below 2 m/s (faster: bonk, one passenger out).
+  Stick = heading (direction) and throttle (length), the boat turns at a limited rate with drift; Boost (1 s, 5 s cooldown), Hon (3 s: AI taxis ahead
+  swerve, rivals ahead ease off). Stop (under 1.5 m/s for 0.4 s) beside a tambing to drop off and pick up; 2 seats, the floating extra-bench crate
+  gives 4 for 20 s. Fare = B$1 + trip m / 10 in half dollars, +B$1 each when dropped from a full 4; the biggest total wins (3 min). Passengers go
+  overboard on a hard bump (all of the boat that got hit; both in a head-on), a turn over `throwLimit` for 0.3 s (one), a log or drum at speed, a
+  titi, the ship's hull (all) or its wake crossed fast (one); swimmers drift, any slow boat picks them up, after 12 s they swim to a tambing.
+  40 pieces of rubbish drift down and pile up by the villages (small: three in 2 s foul the propeller; clumps drag; logs and drums spin you), 3 grey
+  AI taxis shuttle between open berths, a cruise ship alternates up and down the centre lane every 40-60 s after a red warning and a horn.
+  `tambang-map.ts` is the rules as data and pure maths (`TAMBING`, `VILLAGES`, `TITI`, `push`, `steer`, `hullWalls`, `throwLimit`, `fare`,
+  `destination`, ship and wake), `tambang-art.ts` the models (water rippled in the vertex shader), `tambang-host.ts` the round. Phone notes are short
+  events ("→ Tamoi W", "+B$4.50", "Overboard!"). Dev-only `window.__lcg` hooks (`boat`, `place`, `spawnAt`, `give`, `custs`, `quiet`, `addJunk`,
+  `ship`, `bench`, `warp`...) drive `stories/tambang-rush` (Round, Teams, Lobby, Playthrough). Check: `e2e/tambang-map.mjs` (every berth reachable,
+  destinations, fares, a hard fast turn throws and a slow one does not). `kit/tag.ts` is the floating name/score label both this and Ayam Rush use.
 - Models (`tools/blender/`): Python that runs inside Blender (MCP `execute_blender_code`, or `blender -b -P`):
   `exec(open("tools/blender/build_all.py").read())` rebuilds and exports every `.glb`. `lib.py` is the builder (1 unit = 1 m, front = -Y,
   one mesh per model, a shared vertical gradient palette atlas `palette.png` where each colour is a dark->light band picked by UV, bevel 0.03
@@ -104,7 +119,7 @@ exists.
 - Checks (Playwright; header of each lists setup): `e2e/join.mjs` (join, move, drop),
   `e2e/session.mjs` (rejoin keeps seat, host reload keeps code and positions, new session),
   `e2e/flow.mjs` (Ayam Rush: names, ready, cancel, countdown, pounce, coop, summary, time limit, play again; dev server only),
-  `e2e/ayam-map.mjs` (Ayam Rush level data), `e2e/coin-map.mjs` (Coin Clash level data) and `e2e/panjat-map.mjs` (Panjat Kelapa rules,
+  `e2e/ayam-map.mjs` (Ayam Rush level data), `e2e/tambang-map.mjs` (Tambang Rush map and handling), `e2e/coin-map.mjs` (Coin Clash level data) and `e2e/panjat-map.mjs` (Panjat Kelapa rules,
   roles and reachability); no browser, Node 22.18+ (or `--experimental-strip-types`),
   `e2e/controls.mjs` (stick/button placement and input), `e2e/scan.mjs` (typing, saved name, fake-camera scan, scan again after a session, manifest,
   offline reload). Run from the repo root with `npm i --no-save playwright` done.

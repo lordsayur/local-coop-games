@@ -1,12 +1,11 @@
 // Checks the Tambang Rush level data and boat maths (no browser, no server): node apps/web/e2e/tambang-map.mjs
 // Needs a Node that runs .ts directly (22.18+). Every tambing is a berth in open water that a boat can reach from every
-// other, destinations are far enough and never the same group, fares grow with distance, a hard fast turn is over the
-// throw limit while a slow one is not, the walls stop a boat, and the ship lane is clear water.
+// other, destinations are far enough and never the same group, fares grow with distance, the walls stop a boat, and the ship lane is clear water.
 import assert from "node:assert/strict";
-import { AI_STOPS, HALF_D, HALF_W, HULL_R, LANE_X, LAND_X, SHIP, TAMBING, TITI, VILLAGES, VMAX, berthAt, clear, destination, end, fare, hullWalls, inWake, junkX, push, shipBox, steer, throwLimit, titiAt } from "../src/games/tambang-map.ts";
+import { AI_STOPS, HALF_D, HALF_W, HULL_R, LANE_X, LAND_X, SHIP, TAMBING, TITI, VILLAGES, VMAX, berthAt, clear, destination, end, fare, hullWalls, inWake, junkX, push, shipBox, steer, titiAt } from "../src/games/tambang-map.ts";
 
 assert.equal(VILLAGES.length, 5, "five Kampong Ayer groups");
-assert.equal(TAMBING.length, 15, "five on land, two per village");
+assert.equal(TAMBING.length, 12, "two on land, two per village");
 VILLAGES.forEach((_, i) => {
   const faces = TAMBING.filter((t) => t.village === i).map((t) => t.face).sort();
   assert.deepEqual(faces, [-1, 1], `village ${i} has a tambing on both sides`);
@@ -48,20 +47,10 @@ for (let i = 0; i < TAMBING.length; i++)
     assert.ok(Math.hypot(TAMBING[d].x - TAMBING[i].x, TAMBING[d].z - TAMBING[i].z) >= 25);
   }
 const f = TAMBING.map((t) => fare(TAMBING[0], t));
-assert.ok(fare(TAMBING[0], TAMBING.at(-1)) > fare(TAMBING[0], TAMBING[5]), "a longer trip pays more");
+assert.ok(fare(TAMBING[0], TAMBING.at(-1)) > fare(TAMBING[0], TAMBING[2]), "a longer trip pays more");
 assert.ok(f.every((x) => x * 2 === Math.round(x * 2)), "fares are in half dollars");
 assert.ok(Math.max(...f) <= 9 && Math.min(...f.filter((x, i) => TAMBING[i].village >= 0)) >= 3, `fares ${f}`);
 
-// handling: full speed then a hard turn throws (over the limit), a slow turn does not
-const run = (speed, steps = 120) => {
-  const b = { x: -5, z: 0, h: 0, vx: 0, vz: 0, w: 0 };
-  for (let i = 0; i < steps; i++) steer(b, 0, speed, VMAX, 1 / 60);
-  let worst = 0;
-  for (let i = 0; i < 40; i++) worst = Math.max(worst, steer(b, speed, 0, VMAX, 1 / 60));
-  return worst;
-};
-assert.ok(run(1) > throwLimit(1, false), `a full-speed hard turn should throw (${run(1).toFixed(1)})`);
-assert.ok(run(0.3) < throwLimit(2, false), `a slow turn must not throw (${run(0.3).toFixed(1)})`);
 // a boat keeps going after the stick is let go, then stops
 {
   const b = { x: -5, z: -15, h: 0, vx: 0, vz: 0, w: 0 };

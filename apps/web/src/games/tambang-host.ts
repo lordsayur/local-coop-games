@@ -12,7 +12,7 @@ import type { Cleanup, Finish, Options } from "./index";
 import { SEAT_AT, boat as makeBoat, crate as makeCrate, junkParts, land, pier, piles, ship as makeShip, titi, village, water } from "./tambang-art";
 import {
   AI_STOPS, BENCH_SEATS, BIG, BOOST, HALF_D, HALF_W, HULL_R, JUNK_R, LAND_X, LANE_X, RIVER_X1, SEATS, SHIP, TAMBING, TITI_SLOW, VILLAGES, VMAX, WAKE_FAST, WAKE_LIFE,
-  berthAt, destination, end, flow, hullWalls, inBox, inWake, junkKind, junkX, nearestTambing, push, shipBox, shipGone, shipStart, steer, throwLimit, titiAt,
+  berthAt, destination, end, flow, hullWalls, inBox, inWake, junkKind, junkX, nearestTambing, push, shipBox, shipGone, shipStart, steer, titiAt,
   type Hull, type Junk,
 } from "./tambang-map";
 
@@ -53,7 +53,6 @@ interface Boat {
   wobble: number; // honked at: throttle eased
   foul: number; // rubbish round the propeller
   bench: number; // seconds of the extra bench left
-  strain: number; // time over the turn limit
   hurt: number; // grace after a crash, so one bump is one throw
   wakeCd: number;
   titiCd: number;
@@ -63,7 +62,6 @@ interface Boat {
   fare: number;
   trips: number;
   dockT: number;
-  steady: number; // when the phone last got "Steady!"
   roll: number;
   pin: Tag;
   pinT: number;
@@ -192,8 +190,8 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     scene.add(g, ring, pin.sprite);
     const b: Boat = {
       hull: { x, z, h, vx: 0, vz: 0, w: 0 }, g, bench2, driver, ring, who, team, color,
-      ix: 0, iz: 0, wantBoost: 0, wantHon: 0, boost: 0, boostCd: 0, honCd: 0, wobble: 0, foul: 0, bench: 0, strain: 0, hurt: 0, wakeCd: 0, titiCd: 0, clump: false, hits: [],
-      riders: [], fare: 0, trips: 0, dockT: 0, steady: 0, roll: 0, pin, pinT: who ? 4 : 0, told: "",
+      ix: 0, iz: 0, wantBoost: 0, wantHon: 0, boost: 0, boostCd: 0, honCd: 0, wobble: 0, foul: 0, bench: 0, hurt: 0, wakeCd: 0, titiCd: 0, clump: false, hits: [],
+      riders: [], fare: 0, trips: 0, dockT: 0, roll: 0, pin, pinT: who ? 4 : 0, told: "",
     };
     boats.push(b);
     return b;
@@ -505,7 +503,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (b.wobble > 0) top *= 0.5;
     if (b.clump) top *= 0.4;
     if (b.foul > 0) top = 0;
-    const lat = steer(b.hull, ix, iz, top, h);
+    steer(b.hull, ix, iz, top, h);
     const hx = b.hull;
     // the ship: a moving wall that throws everyone aboard
     if (ship.on) {
@@ -530,19 +528,6 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       pop(hx.x, 2.2, hx.z, "Dush! Too fast!", "#ffd661");
       throwOut(b, 1, -Math.sin(hx.h), -Math.cos(hx.h));
     }
-    // too hard a turn for the passengers
-    if (b.riders.length) {
-      const lim = throwLimit(b.riders.length, b.boost > 0);
-      const now = performance.now();
-      if (lat > lim * 0.8 && now - b.steady > 1200) (b.steady = now), tell(b, { note: "Steady!", buzz: 30 });
-      b.strain = lat > lim ? b.strain + h : Math.max(Math.min(b.strain, 0), b.strain - h * 2);
-      if (lat > lim * 0.8) b.roll = Math.max(-0.35, Math.min(0.35, b.roll - Math.sign(hx.w) * h * 1.5));
-      if (b.strain > 0.3) {
-        b.strain = -0.2; // the next one goes 0.5 s later if you keep it up
-        const s = Math.sign(hx.w) || 1;
-        throwOut(b, 1, -Math.cos(hx.h) * s, Math.sin(hx.h) * s);
-      }
-    } else b.strain = 0;
     // a wake crossed fast
     if (b.wakeCd <= 0 && Math.abs(hx.vz) > WAKE_FAST && wakes.some((w) => w.age < WAKE_LIFE && inWake(w.z, w.age, hx.x, hx.z))) {
       b.wakeCd = 1.5;

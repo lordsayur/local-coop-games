@@ -73,9 +73,9 @@ export const Playthrough: Story = {
     lcg().quiet(true); // no random customers, rubbish, ships or AI taxis: each step sets its own scene
 
     await step("stop beside a tambing: the customer climbs in", async () => {
-      const d3 = TAMBING[T("Darat 3")];
+      const d3 = TAMBING[T("Darat 2")];
       lcg().place(A, d3.x, d3.z, Math.PI / 2);
-      lcg().spawnAt(T("Darat 3"), T("Tamoi W"));
+      lcg().spawnAt(T("Darat 2"), T("Tamoi W"));
       await until(() => expect(lcg().boat(A).riders).toEqual([T("Tamoi W")]), { timeout: SLOW });
       await until(() => expect(noteText(a)).toContain("Tamoi W"), { timeout: SLOW }); // the phone says where to
     });
@@ -109,7 +109,7 @@ export const Playthrough: Story = {
       await until(() => expect(lcg().boat(B).riders).toEqual([T("Saba E")]), { timeout: SLOW }); // B took A's fare
     });
 
-    await step("a hard turn at full speed throws a passenger out", async () => {
+    await step("a hard turn at full speed keeps the passenger aboard", async () => {
       lcg().place(A, 0, 15, 0); // out of the way
       lcg().place(B, 3, 15, 0);
       lcg().give(C, T("Darat 1"));
@@ -117,9 +117,9 @@ export const Playthrough: Story = {
       c.stick(0, 0, 1);
       await until(() => expect(lcg().boat(C).v).toBeGreaterThan(6.5), { timeout: SLOW });
       c.stick(0, -1, 0); // hard left
-      await until(() => expect(lcg().boat(C).riders).toEqual([]), { timeout: SLOW });
+      await new Promise((r) => setTimeout(r, 1500));
+      expect(lcg().boat(C).riders).toHaveLength(1);
       c.rest(0);
-      await until(() => expect(noteText(c)).toMatch(/Overboard/), { timeout: SLOW });
     });
 
     await step("three bits of rubbish in a row foul the propeller", async () => {

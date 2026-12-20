@@ -73,7 +73,7 @@ export function village(v: Village, seed: number): THREE.Group {
     const x = v.x + qx * (v.w / 4 + 0.15);
     const z = v.z + qz * (v.d / 4 + 0.1);
     const wall = clay(tone(WALLS[Math.floor(rnd() * WALLS.length)]), { roughness: 0.85, map: planks(hw / 1.2, 1.4, ["#ffffff", "#f4f4f4", "#fafafa", "#efefef"]) });
-    const hgt = 2.2 + rnd() * 0.5;
+    const hgt = 1.7 + rnd() * 0.4;
     g.add(box(hw, hgt, hd, wall, x, 1.12, z, 0.04));
     g.add(box(0.9, 1.5, 0.08, clay(0x6b4a30, { roughness: 0.8 }), x, 1.12, z + qz * (hd / 2 + 0.02), 0)); // the door, toward the channel
     // a gable roof along x, zinc or clay tile

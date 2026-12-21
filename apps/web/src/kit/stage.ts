@@ -281,7 +281,8 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
   // adaptive quality: from 1 s to 3 s in, look at the median frame time (load hitches are outliers). Over 1/30 s,
   // go lite for good: no AO or bloom, no sheen on new materials, a smaller shadow map, fewer environment bakes. Lit the same, just cheaper.
   const times: number[] = [];
-  let probing = !new URLSearchParams(location.search).has("lite"); // ?lite (e2e on software GL) skips the probe: lite from frame 0
+  const qs = new URLSearchParams(location.search);
+  let probing = !qs.has("lite") && !qs.has("full"); // ?lite (e2e on software GL) skips the probe: lite from frame 0; ?full (previews, which step a fake clock) never goes lite
   const lite = () => {
     quality.lite = isLite = true;
     for (const v of list) v.ao.enabled = v.bloom.enabled = false;

@@ -272,7 +272,7 @@ body:has(.play) .topbar {
 }
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 2vmin;
 }
 .card {
@@ -283,6 +283,21 @@ body:has(.play) .topbar {
   text-decoration: none;
   box-shadow: 0 8px 0 hsl(var(--h) 55% 30%), 0 14px 24px #0004;
   transition: transform 0.12s;
+}
+/* a short clip of the game (public/previews/<id>.gif, made by e2e/previews.mjs) */
+.card .shot {
+  display: block;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  margin: -1.5rem -1.5rem 1rem; /* to the card's edges */
+  width: calc(100% + 3rem);
+  border-radius: 22px 22px 0 0;
+  background: #0003;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card .shot {
+    display: none;
+  }
 }
 .card h2 {
   margin: 0 0 0.4rem;

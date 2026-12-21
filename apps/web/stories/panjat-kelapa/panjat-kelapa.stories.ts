@@ -58,6 +58,9 @@ const STALL: At = { lh: { x: -0.1, y: 7.95 }, rh: { x: 0.1, y: 7.95 }, lf: { x: 
 /** Draw calls a frame may take in a race (two views, every pass counted), at lite quality: measured 211-271 (8 players, 2026-12-19). */
 const DRAW_BUDGET = 320;
 
+/** A round with four phones, one limb each, no script: drag the pads (also what `e2e/previews.mjs` films). */
+export const Round: Story = {};
+
 /**
  * One long climb, four phones, one limb each, everything through the real pads: a cycle up, two hands off (a fall),
  * a phone that drops and comes back (its limb goes to a teammate and back), the moss, the ants, a sloppy jump at the

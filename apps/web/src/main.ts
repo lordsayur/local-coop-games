@@ -46,7 +46,7 @@ function home() {
     <h2 class="label">Games</h2>
     <div class="cards">${games
       .map(
-        (g, i) => `<a class="card" style="--h:${(i * 67 + 28) % 360}" href="#/host/${g.id}"><h2>${esc(g.title)}</h2><p>${esc(g.blurb)}</p>
+        (g, i) => `<a class="card" style="--h:${(i * 67 + 28) % 360}" href="#/host/${g.id}"><img class="shot" src="previews/${g.id}.gif" alt="" width="480" height="270" loading="lazy" onerror="this.remove()"><h2>${esc(g.title)}</h2><p>${esc(g.blurb)}</p>
           <span class="chips">${(g.modes ?? []).map((m) => `<span class="chip">${esc(m.label)}</span>`).join("")}</span></a>`,
       )
       .join("")}</div>`;

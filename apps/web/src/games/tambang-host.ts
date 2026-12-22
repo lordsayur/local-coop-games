@@ -371,7 +371,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   // --- HUD and clock ---
   const hud = document.createElement("div");
   hud.className = "hud";
-  hud.style.cssText = "top:0.5rem;right:auto;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:0.2rem 1.4rem;max-width:92%;min-width:0;padding:0.4rem 1rem"; // a strip over the far bank: it hides no tambing
+  hud.style.cssText = "top:auto;bottom:0.5rem;right:auto;left:50%;transform:translateX(-50%);width:max-content;display:flex;flex-wrap:wrap;justify-content:center;gap:0.2rem 1.4rem;max-width:92%;min-width:0;padding:0.4rem 1rem"; // a strip under the near bank: it hides no tambing, and the timer has the top
   const clock = document.createElement("div");
   clock.className = "clock";
   clock.innerHTML = "<b>3:00</b>";

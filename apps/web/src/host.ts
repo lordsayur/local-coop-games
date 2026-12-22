@@ -7,6 +7,7 @@ import { newSession, peerSpec, Room, type Player } from "./net";
  * roster, the countdown, and the end-of-round summary. The game only supplies the views that
  * fill `.stage` (its lobby and its round). The game title and the Stop button live in the shared
  * header (`.crumb`, `.slot`); the optional mode picker (free for all / teams) is in the panel.
+ * During a round the header is gone (style.css): the timer floats, Stop and sound show while the mouse moves.
  */
 export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   app.className = "host";
@@ -27,6 +28,14 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   stop.textContent = "■ Stop game";
   stop.hidden = true;
   document.querySelector(".topbar .slot")!.append(stop);
+  const bar = document.querySelector(".topbar")!;
+  let asleep = 0;
+  const wake = () => {
+    bar.classList.add("awake");
+    clearTimeout(asleep);
+    asleep = window.setTimeout(() => bar.classList.remove("awake"), 2500);
+  };
+  addEventListener("mousemove", wake);
   const crumb = document.querySelector<HTMLElement>(".topbar .crumb")!;
   crumb.textContent = game.title;
   crumb.hidden = false;
@@ -200,5 +209,5 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   addEventListener("pagehide", bye);
   // Leaving this screen (main page, New session) ends the session. A reload does not: it only
   // fires pagehide, so the code and seats are kept and the phones reconnect.
-  return () => (view(), stop.remove(), room.end(), newSession(game.id), removeEventListener("pagehide", bye), removeEventListener("keydown", spawn), removeEventListener("keydown", keyDown), removeEventListener("keyup", keyUp), removeEventListener("mousedown", click));
+  return () => (view(), stop.remove(), clearTimeout(asleep), bar.classList.remove("awake"), removeEventListener("mousemove", wake), room.end(), newSession(game.id), removeEventListener("pagehide", bye), removeEventListener("keydown", spawn), removeEventListener("keydown", keyDown), removeEventListener("keyup", keyUp), removeEventListener("mousedown", click));
 }

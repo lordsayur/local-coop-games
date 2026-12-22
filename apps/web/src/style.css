@@ -181,6 +181,43 @@ body:has(.play) .topbar {
 .topbar:not([data-route="host"]) .mute {
   display: none;
 }
+/* During a round the game is the whole page: the header gives up its bar and only the timer floats over the scene.
+   Stop (right of it) and sound (left) come up while the mouse moves (`awake`, set by host.ts) or has keyboard focus. */
+body:has(.host[data-phase="playing"]) > .topbar {
+  position: fixed;
+  top: 0.8rem;
+  left: 50%;
+  display: block;
+  height: auto;
+  padding: 0;
+  background: none;
+  border: 0;
+  transform: translateX(-50%);
+}
+body:has(.host[data-phase="ended"]) > .topbar,
+body:has(.host[data-phase="playing"]) > .topbar :is(.brand, .crumb, .back, .theme:not(.mute)) {
+  display: none;
+}
+body:has(.host[data-phase="playing"]) > .topbar :is(.stop, .mute) {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  white-space: nowrap;
+  transition: opacity 0.2s;
+}
+body:has(.host[data-phase="playing"]) > .topbar .stop {
+  left: calc(100% + 0.7rem);
+}
+body:has(.host[data-phase="playing"]) > .topbar .mute {
+  right: calc(100% + 0.7rem);
+}
+body:has(.host[data-phase="playing"]) > .topbar:not(.awake) :is(.stop, .mute):not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none; /* a click nobody aimed must not stop the round */
+}
+body:has(> .topbar:not(.awake)) .host[data-phase="playing"] {
+  cursor: none;
+}
 .theme {
   width: 2.5rem;
   height: 2.5rem;

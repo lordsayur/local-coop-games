@@ -72,6 +72,18 @@ try {
   await alice.screenshot({ path: `${SHOTS}/5a-phone-playing.png` });
   await host.screenshot({ path: `${SHOTS}/5-playing.png` });
   assert.equal(await host.locator(".panel").isVisible(), false, "join panel should hide during the round");
+  // the game is the whole page: no header, only the timer; Stop comes up while the mouse moves, then goes again
+  const box = await host.locator(".stage").boundingBox();
+  assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 1280, 720], "the round must fill the page");
+  assert.equal(await host.locator(".brand").isVisible(), false, "header shown during the round");
+  assert.equal(await host.locator(".clock").isVisible(), true);
+  const stopOpacity = (v) => host.waitForFunction((v) => getComputedStyle(document.querySelector(".stop")).opacity === v, v);
+  await stopOpacity("0");
+  await host.mouse.move(600, 400);
+  await host.mouse.move(620, 420);
+  await stopOpacity("1");
+  await host.screenshot({ path: `${SHOTS}/5c-stop.png` });
+  await stopOpacity("0");
 
   const ids = await Promise.all(phones.map((p) => p.evaluate(() => localStorage.getItem("lcg-device"))));
   const lcg = (f, ...a) => host.evaluate(([f, a]) => window.__lcg[f](...a), [f, a]);
@@ -82,9 +94,11 @@ try {
   await host.waitForFunction((id) => window.__lcg.state(id) === "walk", ids[0], { timeout: 12000 });
 
   // Stop game mid-round: back to the lobby, nobody ready
+  await host.mouse.move(640, 300);
   await host.click(".stop");
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "0/2 ready");
   assert.equal(await host.locator(".stop").isVisible(), false);
+  assert.equal(await host.locator(".brand").isVisible(), true, "the header comes back in the lobby");
   await alice.click(".ready");
   await phones[1].click(".ready");
   await host.waitForSelector(".hud", { timeout: 60000 });

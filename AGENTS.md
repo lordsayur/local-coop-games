@@ -50,6 +50,8 @@ exists.
   Check: run `join.mjs` and `session.mjs` with `APP="http://localhost:8787/?peer=localhost:8787"`.
 - Look: one shared header (`.topbar` in `index.html`, driven by `main.ts`) on every page except the phone controller:
   brand, "All games", "Join with phone", theme switch; a game puts its title in `.crumb` and Stop in `.slot`.
+  During a round the header is hidden and the game fills the page: only the timer (`.clock`, in `.slot`) floats at the top centre, and Stop and sound show for
+  2.5 s when the mouse moves (`awake`, `host.ts`). A HUD must keep clear of the top centre.
   Themes: `theme.ts` + CSS variables (`:root[data-theme="light"]`), dark default, saved as `lcg-theme`. Style: chunky
   "toy block" buttons (hard under-shadow) on a faceted low-poly backdrop. 3D games: smooth-shaded low poly with gradient
   colour; the old kampong models come from Blender (see below), repeats are instanced, and the look recolours on the `themechange` event. Light it like a real scene: ACES tone

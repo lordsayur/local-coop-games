@@ -267,6 +267,7 @@ export class Room {
       this.sync();
     };
     c.on("close", drop);
+    closeWhenDead(c);
     c.on("error", drop);
   }
 
@@ -359,6 +360,15 @@ export class Room {
     clearInterval(this.countdown);
     this.peer?.destroy();
   }
+}
+
+/**
+ * The other side vanished without a goodbye (flat battery, lost WiFi, crash): PeerJS only closes on the ICE state "failed",
+ * which browsers may never report; the connection state does get there, after about 15 s.
+ */
+function closeWhenDead(c: DataConnection) {
+  const pc = c.peerConnection;
+  pc.addEventListener("connectionstatechange", () => pc.connectionState === "failed" && c.close());
 }
 
 // --- phone side --------------------------------------------------------------------------
@@ -458,6 +468,7 @@ export function joinRoom(roomCode: string): Promise<{ me: Welcome; link: Link }>
         });
         const gone = () => (clearTimeout(wait), peer === p && (settled ? lost() : fail(new Error("Connection closed."))));
         c.on("close", gone);
+        closeWhenDead(c);
         c.on("error", gone);
       });
     }).finally(() => (busy = false));

@@ -10,7 +10,7 @@ const APP = process.env.APP ?? "http://localhost:5173/?peer=localhost:9000";
 const b = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const players = (host) => host.$$eval(".players li", (l) => l.map((x) => x.textContent));
 try {
-  const host = await b.newPage({ viewport: { width: 1280, height: 720 } });
+  const host = await b.newPage({ viewport: { width: 640, height: 360 } });
   const errors = [];
   host.on("pageerror", (e) => errors.push(e.message));
   await host.goto(`${APP}#/host/coin-clash`);
@@ -53,7 +53,7 @@ try {
   await host.reload();
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join", null, { timeout: 20000 });
   assert.equal(await host.textContent(".code"), code, "code changed on reload");
-  await host.waitForFunction(() => document.querySelectorAll(".players li").length === 2 && !document.querySelector(".away"), null, { timeout: 30000 });
+  await host.waitForFunction(() => document.querySelectorAll(".players li").length === 2 && !document.querySelector(".away"), null, { timeout: 60000 });
   assert.equal(await nameOf(bb), "Player 2");
   await host.waitForTimeout(1500);
   const x2 = await pos();

@@ -40,3 +40,7 @@ production/session-state/
 .claude/worktrees/
 
 /docs/consistency-failures.md
+
+# Sculta export output (the game ships apps/web/src/kit/kit.glb) and Python caches
+tools/sculta/out/
+__pycache__/

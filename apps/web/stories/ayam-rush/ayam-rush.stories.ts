@@ -78,16 +78,22 @@ type Hooks = {
 };
 type P = { x: number; z: number; r: number };
 
-/** Every chicken in a coop: "Last call!", the clock drops to 15 s, and the round ends then (not at once). */
+/** Every chicken in a coop: before the golden ones land the round goes on; after, "Last call!", the clock drops to 15 s, and it ends then (not at once). */
 export const LastCall: Story = {
   args: { players: 2 },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 });
     for (let i = 0; i < 19; i++) lcg().pen(i, i < 10 ? 0 : 1);
+    await new Promise((f) => setTimeout(f, 1000));
+    expect(lcg().left()).toBeGreaterThan(200);
+    lcg().warp(168); // 70%: the golden chickens land
+    await until(() => expect(lcg().hens().filter((c) => c.gold && c.state === "loose")).toHaveLength(3), { timeout: SLOW });
+    expect(lcg().left()).toBeGreaterThan(40);
+    for (let i = 19; i < 22; i++) lcg().pen(i, 0);
     await until(() => expect(lcg().left()).toBeLessThanOrEqual(15), { timeout: SLOW });
     expect(sceneOf(canvasElement).results).toBeUndefined();
     lcg().warp(20);
-    await until(() => expect(sceneOf(canvasElement).title).toBe("Team Biru wins! 10 to 9"), { timeout: SLOW });
+    await until(() => expect(sceneOf(canvasElement).title).toBe("Team Biru wins! 19 to 9"), { timeout: SLOW });
   },
 };
 
@@ -104,7 +110,7 @@ export const Golden: Story = {
     const gold = () => lcg().hens().find((c) => c.gold);
     expect(gold()).toBeUndefined();
     lcg().rain(false);
-    lcg().warp(105);
+    lcg().warp(168); // 70% of the round
     await until(() => expect(gold()?.state).toBe("loose"), { timeout: SLOW });
     const all = lcg().hens().filter((c) => c.gold);
     expect(all).toHaveLength(3);

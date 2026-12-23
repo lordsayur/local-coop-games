@@ -112,7 +112,7 @@ try {
   assert.deepEqual(await lcg("score"), [1, 0]);
   await host.screenshot({ path: `${SHOTS}/5b-coop.png` });
   assert.equal(await host.locator(".over").isVisible(), false, "the round must not end while chickens and time remain");
-  await host.evaluate(() => window.__lcg.warp(200));
+  await host.evaluate(() => window.__lcg.warp(300));
   await host.waitForSelector(".over:not([hidden])");
   assert.equal(await host.textContent(".summary h2"), "Team Biru wins! 1 to 0");
   assert.match((await host.$$eval(".summary li", (l) => l.map((x) => x.textContent)))[0], /^Alice1 caught/);

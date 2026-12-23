@@ -37,16 +37,16 @@ const LOOK = 2; // ...for this many seconds
 const PRONE_MISS = 0.95;
 const PRONE_HIT = 0.35;
 const ROOST = 4000; // ms in a coop before a chicken settles down and can be flushed out again
-const LAST_CALL = 15; // s left once no chicken is loose
+const LAST_CALL = 15; // s left once no chicken is loose (golden ones included)
 const FLEE = 3.6;
-const ROUND = 150;
+const ROUND = 240;
 const GOLD_AT = ROUND * 0.7; // s into the round: the golden chickens land along the middle of the road
 const GOLD = 3; // points each; any other chicken is worth 1
 const GOLDEN_Z = [-12, 0, 12]; // where along the road they land: the same for both sides
 const TILT = 0.66; // low enough to see walls and faces, high enough that a house hides little
 const FOV = 30; // a long lens: the far side of the street is nearly as wide as the near side, so the field fills the screen
 /** Showers in a round, [start, end] in seconds: puddles fill while it rains and turn to mud when it stops. */
-const RAINS = [[18, 44], [60, 82]]; // both by day: the night is clear, for the lamps, the moon and the golden chicken
+const RAINS = [[29, 55], [96, 118]]; // both by day: the night is clear, for the lamps, the moon and the golden chicken
 const DECAY = 6;
 
 const PALM = 1.2; // the kit's coconut palm is short beside these houses
@@ -174,7 +174,7 @@ const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a
 /**
  * The street. With no `finish` it is the lobby: roam, dive at chickens, dodge cars; chickens put in a coop are let out
  * again after a few seconds, and a shower comes every 50 s. With `finish` it is a round: nineteen chickens loose, two teams
- * (seat order: even / odd, four a side), 2.5 minutes, two showers (see RAINS); `finish` is called once, when the last chicken is in a coop or at 0:00.
+ * (seat order: even / odd, four a side), 4 minutes, two showers (see RAINS); `finish` is called once, at 0:00 (sooner after a "Last call!").
  */
 export function arena(root: HTMLElement, room: Room, finish: Finish | undefined, _opts: Options): Cleanup {
   const st = stage(root);
@@ -464,7 +464,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   hud.className = "hud duel"; // Biru left of the clock, Kuning right of it: neither covers more of one yard
   const clock = document.createElement("div");
   clock.className = "clock";
-  clock.innerHTML = "<b>2:30</b>";
+  clock.innerHTML = "<b>4:00</b>";
   const clockText = clock.querySelector("b")!;
   const drawHud = () => {
     const row = (color: string, label: string, n: number | string, cls = "") => {
@@ -1480,12 +1480,13 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       const under = [...avatars.values()].some((a) => Math.hypot(a.mesh.position.x - b.x, a.mesh.position.z - b.z) < 2.4) || hens.some((c) => Math.hypot(c.x - b.x, c.z - b.z) < 2.2);
       r.material.opacity += ((under ? 0.35 : 1) - r.material.opacity) * Math.min(1, dt * 8);
     });
-    // no chicken loose: "Last call!" and at most 15 s more (a raid can still open a coop)
+    // no chicken loose: until the golden ones land the street plays on (raid their coop); after that "Last call!" and at most 15 s more
     const none = !!finish && !over && hens.length > 0 && loose() === 0 && avatars.size > 0;
     if (none && !calm) {
+      const early = goldens[0].state === "off";
       const left = ROUND - (now - t0) / 1000;
-      if (left > LAST_CALL) t0 -= (left - LAST_CALL) * 1000;
-      say("Last call!", "#ffffff");
+      if (!early && left > LAST_CALL) t0 -= (left - LAST_CALL) * 1000;
+      say(early ? "Raid their coop!" : "Last call!", "#ffffff");
       sfx.play("whistle");
     }
     calm = none;

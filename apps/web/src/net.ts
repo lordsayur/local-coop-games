@@ -1,4 +1,5 @@
-import Peer, { type DataConnection, type PeerOptions } from "peerjs";
+import Peer, { type PeerOptions } from "peerjs";
+import { relayBase, relayHost, relayJoin, type Conn } from "./relay";
 
 // Peer server: `?peer=host:port/path` (or wss://host/path) in the URL, else the
 // VITE_PEER_SERVER build var, else the public PeerJS cloud. A custom server is
@@ -25,9 +26,11 @@ function peerOptions(): PeerOptions {
 const COLORS = ["#ff5d5d", "#4da3ff", "#5fd068", "#ffd23f", "#c77dff", "#ff9f43", "#2ec4b6", "#f78fb3"];
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const rand = (n: number) => crypto.getRandomValues(new Uint8Array(n)); // works on plain http, unlike randomUUID
+const hex = (n: number) => Array.from(rand(n), (b) => b.toString(16).padStart(2, "0")).join("");
+const newKey = () => hex(16);
 const makeCode = () => Array.from(rand(5), (b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
 
-/** How a phone's data actually travels: on the LAN, direct over the internet, or via a TURN relay. */
+/** How a phone's data actually travels: on the LAN, direct over the internet, or via a relay (ours or TURN). */
 export type Route = "LAN" | "internet" | "relay";
 
 /** The session flow every game shares: players gather, all press ready, 5 s countdown, round, results. */
@@ -95,6 +98,8 @@ async function routeOf(pc: RTCPeerConnection): Promise<Route | undefined> {
 const SESSION_TTL_MS = 12 * 3600_000;
 interface Session {
   code: string;
+  /** Proves to the relay that this room is ours after a reload. */
+  key?: string;
   seats: Record<string, number>;
   /** Whatever the game chose to keep (positions, scores…): survives a host reload. */
   state?: unknown;
@@ -124,8 +129,14 @@ export class Room {
   /** The phase changed. Games do not call this; the shell mounts a view per phase. */
   onPhase: (phase: Phase) => void = () => {};
   phase: Phase = "lobby";
-  /** False while the peer server is unreachable after startup: phones already in keep playing, new ones cannot join. */
-  online = false;
+  /** False while the peer server (and the relay) is unreachable after startup: phones already in keep playing, new ones cannot join. */
+  get online() {
+    return this.direct || this.relayed;
+  }
+  private direct = false;
+  private relayed = false;
+  private stopRelay: () => void = () => {};
+  private key: string;
   /** Countdown seconds left while `phase === "countdown"`. */
   secs = 0;
   private countdown?: ReturnType<typeof setInterval>;
@@ -133,7 +144,7 @@ export class Room {
   state: unknown;
   private seats: Record<string, number>;
   private restored: boolean;
-  private conns = new Map<string, DataConnection>();
+  private conns = new Map<string, Conn>();
   private peer?: Peer;
   private closed = false;
 
@@ -141,13 +152,14 @@ export class Room {
     const s = loadSession(game);
     this.restored = !!s;
     this.code = s?.code ?? makeCode();
+    this.key = s?.key ?? newKey();
     this.seats = s?.seats ?? {};
     this.state = s?.state;
     this.save();
   }
 
   private save() {
-    const s: Session = { code: this.code, seats: this.seats, state: this.state, at: Date.now() };
+    const s: Session = { code: this.code, key: this.key, seats: this.seats, state: this.state, at: Date.now() };
     localStorage.setItem(sessionKey(this.game), JSON.stringify(s));
   }
 
@@ -157,31 +169,62 @@ export class Room {
     this.save();
   }
 
-  /** Resolves once the room is reachable; rejects if the peer server is not. */
+  /** Resolves once the room is reachable, directly or through the relay; rejects if neither is. */
   open(): Promise<void> {
     return new Promise((resolve, reject) => {
       let tries = 0;
+      let failed: Error | undefined; // no peer server: the relay alone will do, if it answers
+      const changed = (was: boolean) => {
+        if (this.relayed && failed) resolve();
+        if (this.online !== was) this.onUpdate();
+      };
+      // Started only once the code is settled, so the QR code, the peer server and the relay agree on it.
+      let relaying = false;
+      const relay = () => {
+        if (relaying || this.closed || !relayBase()) return;
+        relaying = true;
+        this.stopRelay = relayHost(this.code, this.key, (c) => this.accept(c), (up) => {
+          const was = this.online;
+          this.relayed = up;
+          changed(was);
+          if (!up && failed) reject(failed); // no effect once the room is open
+        });
+      };
       const attempt = () => {
         if (this.closed) return;
         const peer = (this.peer = new Peer(`lcg-${this.code}`, peerOptions()));
         let opened = false;
-        const setOnline = (v: boolean) => this.online !== v && ((this.online = v), this.onUpdate());
-        peer.on("open", () => (opened = true, setOnline(true), resolve()));
+        const setDirect = (v: boolean) => {
+          const was = this.online;
+          this.direct = v;
+          changed(was);
+        };
+        const noServer = (e: Error) => {
+          failed = e;
+          if (!relayBase()) return reject(e);
+          relay();
+          changed(this.online);
+        };
+        const slow = setTimeout(() => relayBase() && noServer(new Error("no answer")), 8000);
+        peer.on("open", () => (clearTimeout(slow), (opened = true), setDirect(true), relay(), resolve()));
         peer.on("connection", (c) => this.accept(c));
         // lost the signalling server (wifi blip): new phones could not join until we re-register
         peer.on("disconnected", () => {
-          setOnline(false);
+          setDirect(false);
           setTimeout(() => !peer.destroyed && peer.reconnect(), 1000);
         });
         peer.on("error", (e) => {
-          if (opened && e.type !== "unavailable-id") return setOnline(false); // after startup: show it, keep retrying
-          if (e.type !== "unavailable-id") return reject(e);
+          clearTimeout(slow);
+          if (opened && e.type !== "unavailable-id") return setDirect(false); // after startup: show it, keep retrying
+          if (e.type !== "unavailable-id") return noServer(e);
           peer.destroy();
+          if (relaying) return; // the code is on screen already: phones reach it through the relay
           // after a reload the server may still hold our old id for a few seconds: wait it out
           if (this.restored && tries++ < 6) setTimeout(attempt, 1000);
           else {
             this.restored = false;
             this.code = makeCode();
+            this.key = newKey();
             this.seats = {};
             this.state = undefined; // a different room: the old state is not ours
             this.save();
@@ -203,7 +246,7 @@ export class Room {
     return i;
   }
 
-  private accept(c: DataConnection) {
+  private accept(c: Conn) {
     const token = (c.metadata as { token?: unknown } | undefined)?.token;
     if (typeof token !== "string" || token.length > 64) return c.close();
     let watch: ReturnType<typeof setInterval> | undefined;
@@ -228,7 +271,7 @@ export class Room {
       // The path can change after connecting (e.g. relay, then direct): keep checking.
       const player = p;
       watch = setInterval(async () => {
-        const route = await routeOf(c.peerConnection).catch(() => undefined);
+        const route = c.peerConnection ? await routeOf(c.peerConnection).catch(() => undefined) : "relay";
         if (route && route !== player.route && this.conns.get(token) === c) {
           player.route = route;
           this.onUpdate();
@@ -358,6 +401,7 @@ export class Room {
   close() {
     this.closed = true;
     clearInterval(this.countdown);
+    this.stopRelay();
     this.peer?.destroy();
   }
 }
@@ -366,9 +410,9 @@ export class Room {
  * The other side vanished without a goodbye (flat battery, lost WiFi, crash): PeerJS only closes on the ICE state "failed",
  * which browsers may never report; the connection state does get there, after about 15 s.
  */
-function closeWhenDead(c: DataConnection) {
-  const pc = c.peerConnection;
-  pc.addEventListener("connectionstatechange", () => pc.connectionState === "failed" && c.close());
+function closeWhenDead(c: Conn) {
+  const pc = c.peerConnection; // a relayed one has its own heartbeat
+  pc?.addEventListener("connectionstatechange", () => pc.connectionState === "failed" && c.close());
 }
 
 // --- phone side --------------------------------------------------------------------------
@@ -393,9 +437,12 @@ export interface Link {
 
 const deviceToken = () => {
   let t = localStorage.getItem("lcg-device");
-  if (!t) localStorage.setItem("lcg-device", (t = Array.from(rand(12), (b) => b.toString(16).padStart(2, "0")).join("")));
+  if (!t) localStorage.setItem("lcg-device", (t = hex(12)));
   return t;
 };
+
+/** How long the direct way gets before the relay takes over: a working one needs 1-3 s. */
+const DIRECT_MS = 7000;
 
 /**
  * Phone side: join a room by code. Resolves with the welcome and a link that reconnects
@@ -404,16 +451,18 @@ const deviceToken = () => {
 export function joinRoom(roomCode: string): Promise<{ me: Welcome; link: Link }> {
   const token = deviceToken();
   let peer: Peer | undefined;
-  let conn: DataConnection | undefined;
+  let conn: Conn | undefined;
+  let viaRelay = false; // the direct way failed once on this network: do not make every reconnect wait for it
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let busy = false;
 
   const teardown = () => {
     clearTimeout(timer);
-    const p = peer;
+    const [p, c] = [peer, conn];
     peer = conn = undefined;
     p?.destroy();
+    if (!c?.peerConnection) c?.close();
   };
   const link: Link = {
     send: (d) => conn?.open && conn.send({ t: "in", d } satisfies Msg),
@@ -434,23 +483,45 @@ export function joinRoom(roomCode: string): Promise<{ me: Welcome; link: Link }>
     timer = setTimeout(reconnect, 2000);
   };
 
-  function attempt(): Promise<Welcome> {
-    teardown();
+  /** Direct first; if that fails or takes too long, the relay (when this build has one). */
+  async function attempt(): Promise<Welcome> {
     busy = true;
+    try {
+      if (viaRelay) return await tryOnce(true).catch(() => ((viaRelay = false), tryOnce(false)));
+      if (!relayBase()) return await tryOnce(false);
+      return await tryOnce(false).catch(async (direct: Error) => {
+        if (stopped) throw direct;
+        const me = await tryOnce(true).catch(() => Promise.reject(direct)); // the first error explains more
+        viaRelay = true;
+        return me;
+      });
+    } finally {
+      busy = false;
+    }
+  }
+
+  function tryOnce(relay: boolean): Promise<Welcome> {
+    teardown();
     return new Promise<Welcome>((resolve, reject) => {
       let settled = false;
-      const p = (peer = new Peer(peerOptions()));
+      let mine: Conn | undefined;
+      const p = relay ? undefined : (peer = new Peer(peerOptions()));
+      const current = () => (p ? peer === p : conn === mine);
+      const wait = setTimeout(
+        () => fail(new Error("No answer from the host. Check the code and network.")),
+        relay ? 10000 : relayBase() ? DIRECT_MS : 15000,
+      );
       const fail = (e: Error) => {
-        if (peer !== p) return;
+        clearTimeout(wait);
+        if (!settled && !current()) return reject(e); // torn down meanwhile (page hidden, left)
+        if (!current()) return;
         if (settled) return lost(); // an established connection went bad
         settled = true;
         teardown();
         reject(e);
       };
-      p.on("error", (e) => fail(e.type === "peer-unavailable" ? new Error("Room not found. Is the host screen open? Rescan its QR code.") : e));
-      p.on("open", () => {
-        const c = (conn = p.connect(`lcg-${roomCode}`, { reliable: true, metadata: { token } }));
-        const wait = setTimeout(() => fail(new Error("No answer from the host. Check the code and network.")), 15000);
+      const wire = (c: Conn) => {
+        mine = conn = c;
         c.on("data", (m) => {
           const msg = m as Msg;
           if (msg.t === "welcome" && !settled) {
@@ -466,12 +537,15 @@ export function joinRoom(roomCode: string): Promise<{ me: Welcome; link: Link }>
             link.close();
           }
         });
-        const gone = () => (clearTimeout(wait), peer === p && (settled ? lost() : fail(new Error("Connection closed."))));
+        const gone = () => fail(new Error("Connection closed."));
         c.on("close", gone);
         closeWhenDead(c);
         c.on("error", gone);
-      });
-    }).finally(() => (busy = false));
+      };
+      if (!p) return wire(relayJoin(roomCode, token));
+      p.on("error", (e) => fail(e.type === "peer-unavailable" ? new Error("Room not found. Is the host screen open? Rescan its QR code.") : e));
+      p.on("open", () => wire(p.connect(`lcg-${roomCode}`, { reliable: true, metadata: { token } })));
+    });
   }
 
   function reconnect() {

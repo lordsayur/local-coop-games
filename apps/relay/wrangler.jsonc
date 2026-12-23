@@ -1,0 +1,12 @@
+{
+  // The fallback path for phones that cannot reach the host directly (see worker.js).
+  // Local: npx wrangler@4 dev   Deploy: npx wrangler@4 deploy   (both from this folder)
+  "name": "local-coop-games-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RelayRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }],
+  // Web pages allowed to use the relay (any localhost port always is).
+  "vars": { "ORIGINS": "https://lordsayur.github.io https://local-coop-games.lordsayur.fyi" }
+}

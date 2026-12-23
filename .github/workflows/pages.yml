@@ -24,6 +24,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_RELAY: ${{ vars.VITE_RELAY }} # wss://… of apps/relay (repository variable); empty = no relay
       - uses: actions/upload-pages-artifact@v3
         with:
           path: apps/web/dist

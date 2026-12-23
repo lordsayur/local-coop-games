@@ -14,7 +14,16 @@ const gl = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 const b = await chromium.launch({ args: gl });
 const blocked = await chromium.launch({ args: ["--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] });
 const view = { viewport: { width: 780, height: 390 } };
-const scan = (host) => host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join", null, { timeout: 25000 });
+/** The room is open and the page answers: software GL freezes it for 10 s or more while the scene is built, longer than a phone waits. */
+const scan = async (host) => {
+  await host.waitForFunction(() => document.querySelector(".status")?.textContent === "Scan to join", null, { timeout: 60000 });
+  for (let calm = 0; calm < 10; ) {
+    const t = Date.now();
+    await host.evaluate(() => 0);
+    calm = Date.now() - t < 300 ? calm + 1 : 0;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+};
 const named = (page, name) => page.waitForFunction((n) => document.querySelector(".name")?.value === n, name, { timeout: 25000 });
 /** Opens a raw relay socket, sends one frame, resolves with the close code or the first message. */
 const raw = (code, frame, headers) =>
@@ -67,7 +76,12 @@ try {
 
   // 4. host reload: the relayed phone comes back to its seat by itself
   await host.reload();
+  const calm = () => host.evaluate(() => new Promise((r) => setTimeout(r, 100))); // returns once the scene is built
+  await host.waitForTimeout(1500);
+  await calm();
+  const back = Date.now();
   await host.waitForFunction(() => document.querySelectorAll(".players li:not(.away)").length === 2, null, { timeout: 40000 });
+  console.log(`both phones back ${((Date.now() - back) / 1000).toFixed(1)} s after the reloaded host was ready`);
   await named(phone, "Player 2");
   await host.waitForSelector(".route.relay", { timeout: 15000 });
 
@@ -81,6 +95,8 @@ try {
   // 6. the end of the session reaches it
   await host.click(".new");
   await phone.waitForFunction(() => document.querySelector("#app header .title")?.textContent?.startsWith("Session ended"), null, { timeout: 10000 });
+
+  await host.close(); // one 3D page at a time
 
   // 7. PeerJS's own server is down for everyone: the relay alone carries the room
   const noPeer = async (c) => (await c.routeWebSocket(/:9000|0\.peerjs\.com/, (ws) => ws.close()), await c.route(/:9000|0\.peerjs\.com/, (r) => r.abort()), c);

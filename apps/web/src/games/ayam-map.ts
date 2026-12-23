@@ -110,6 +110,11 @@ const SIDE: Disc[] = [
   ...POSTS,
 ];
 export const DISCS: Disc[] = [...SIDE, ...SIDE.map(turn)];
+/** The crates and barrels: they can be carried off and thrown, so these discs move during a round. */
+export const PROPS = DISCS.filter((d) => d.kind === "crate" || d.kind === "barrel");
+const PROPS_AT = PROPS.map((d) => [d.x, d.z]);
+/** Every round starts with them back in their places. */
+export const resetProps = () => PROPS.forEach((d, i) => ([d.x, d.z] = PROPS_AT[i]));
 /** The clothesline of each side: the posts are in DISCS. */
 export const LINES = [{ x0: -24, x1: -18.6, z: 1.6 }, { x0: 24, x1: 18.6, z: -1.6 }];
 /** Where each team starts: a zigzag by its own side of the road, far enough apart to read the names. */

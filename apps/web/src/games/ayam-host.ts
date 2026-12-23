@@ -10,7 +10,7 @@ import { tag, type Tag } from "../kit/tag";
 import type { Player, Room } from "../net";
 import { GRILLS, TEAM_COLORS, TEAM_NAMES, bake, car as makeCar, chicken, flock, hat, patches, street, washing, type Hen as HenModel } from "./ayam-art";
 import {
-  BALAI, CAR, DISCS, dodgeChance, HALF_D, HALF_W, HEN_R, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, clear, grip, henSpawns, inPen, makeField, penRect, penSlot, rockAt, soak, spawn, walls,
+  BALAI, CAR, DISCS, dodgeChance, HALF_D, HALF_W, HEN_R, LANES, LINES, PARKED_CARS, PEN_W, PENS, PROPS, RADIUS, carHits, clear, grip, henSpawns, inPen, makeField, penRect, penSlot, resetProps, rockAt, soak, spawn, walls,
   type Disc, type Rock,
 } from "./ayam-map";
 import type { Cleanup, Finish, Options } from "./index";
@@ -22,8 +22,12 @@ const GRAVITY = 22;
 const DIVE_UP = 6.4; // a 0.6 s flight...
 const DIVE_V = 5.2; // ...about 3.1 m long, hands first
 const REACH = 0.95; // where the hands touch down, in front of you...
-const HAND = 0.8; // ...and how far from there a rival (or a settled chicken in their coop) still counts
-const CATCH = 1.3; // ...and a loose chicken: the ring you see while you aim
+const HAND = 0.8; // ...and how far from there a settled chicken in the rival coop still counts
+const CATCH = 1.3; // ...and a loose chicken or a player: the ring you see while you aim
+const SAFE = 1.5; // s after getting up before anyone can knock you down again
+const THROW = 8.5; // m/s forward for a crate or a barrel...
+const THROW_UP = 4.5; // ...and up: it comes down about 7 m away
+const OVERHEAD = 2.9; // where it is held, and leaves the hands
 const SURE = 1.1; // the ring lights up for a chicken foreseen this close to its middle: a little inside the rim
 const AIM = 0.9; // of your speed, while the button is held to aim
 const STEPS = 12; // a leap is foreseen in this many steps
@@ -36,8 +40,9 @@ const ROOST = 4000; // ms in a coop before a chicken settles down and can be flu
 const LAST_CALL = 15; // s left once no chicken is loose
 const FLEE = 3.6;
 const ROUND = 150;
-const GOLD_AT = ROUND * 0.7; // s into the round: the golden chicken lands in the middle of the road
-const GOLD = 3; // points; any other chicken is worth 1
+const GOLD_AT = ROUND * 0.7; // s into the round: the golden chickens land along the middle of the road
+const GOLD = 3; // points each; any other chicken is worth 1
+const GOLDEN_Z = [-12, 0, 12]; // where along the road they land: the same for both sides
 const TILT = 0.66; // low enough to see walls and faces, high enough that a house hides little
 const FOV = 30; // a long lens: the far side of the street is nearly as wide as the near side, so the field fills the screen
 /** Showers in a round, [start, end] in seconds: puddles fill while it rains and turn to mud when it stops. */
@@ -68,11 +73,14 @@ interface Avatar {
   aim: number; // seconds it has been held to aim a pounce; 0 = not aiming
   mark: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; // where the hands would land
   disc: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>; // ...and all they would catch
-  sees: boolean; // a chicken is on course to be in there
+  prop?: Loose; // the crate or barrel in your hands
+  near?: Loose; // ...the one you could pick up now
+  grab?: Loose; // ...the one you pressed for
+  safe: number; // seconds in which nobody can knock you down (again)
   hold?: Chick;
   team: number;
   catches: number;
-  gold: boolean; // brought the golden one home
+  gold: number; // golden ones brought home
   tilt: number;
   squash: number;
   walk: number;
@@ -85,7 +93,23 @@ interface Avatar {
   pin: Tag; // the name over your head
   pinT: number; // seconds it still shows
   told: number; // when the phone was last told its button label and team colour
-  toldHold: boolean; // ...and whether that said Throw
+  word: string; // ...and what that label was
+}
+/** A crate or a barrel. At rest it is as solid as a wall (its disc is in DISCS); in someone's hands or in the air the disc is out of the way. */
+interface Loose {
+  disc: Disc;
+  i: number; // its copy among the instanced crates or barrels
+  state: "rest" | "held" | "air";
+  x: number;
+  z: number;
+  y: number;
+  vy: number;
+  kx: number;
+  kz: number;
+  ry: number;
+  roll: number;
+  by?: Avatar; // thrown by, and still flying: it knocks down whoever it hits
+  still: boolean; // drawn where it is: its instance is left alone
 }
 interface Chick {
   m: HenModel;
@@ -161,6 +185,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   const stuff = new Particles(scene, { glow: false, size: 0.26, gravity: 4, drag: 2.2 }); // what is matter: feathers float, mud and dust fall
   sfx.log.length = 0; // tests read what this street played
   const seed = (Math.random() * 1e9) | 0;
+  resetProps();
   const field = makeField(seed);
   let gone = false;
   let over = false;
@@ -211,6 +236,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   // the kit's pieces load a moment after the field is up; the round does not wait
   const trees: Tree[] = DISCS.filter((d) => d.kind === "tree").map((disc, i) => ({ disc, i, nuts: 3, cd: 0, sway: 0, still: true }));
   let palms: THREE.InstancedMesh[] = []; // every palm that can be bumped, one draw per part
+  const loot: Loose[] = PROPS.map((disc, n) => ({ disc, i: PROPS.slice(0, n).filter((d) => d.kind === disc.kind).length, state: "rest", x: disc.x, z: disc.z, y: 0, vy: 0, kx: 0, kz: 0, ry: n * 1.9, roll: 0, still: false }));
+  const lootMesh: Partial<Record<Disc["kind"], THREE.InstancedMesh[]>> = {};
   const palmAt = new THREE.Matrix4();
   const palmTurn = new THREE.Euler();
   const palmSize = new THREE.Vector3(PALM, PALM, PALM);
@@ -224,8 +251,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       scene.add(forest);
       palms = forest.children as THREE.InstancedMesh[];
       const many = (name: KitName, list: Disc[], s = 1) => scene.add(k.many(name, list.map((d, i) => place(d.x, d.z, i * 1.9).scale(new THREE.Vector3(s, s, s)))));
-      many("crate", by("crate"));
-      many("barrel", by("barrel"));
+      for (const kind of ["crate", "barrel"] as const) {
+        const g = k.many(kind, by(kind).map((d) => place(d.x, d.z)));
+        scene.add(g);
+        lootMesh[kind] = g.children as THREE.InstancedMesh[];
+        for (const m of lootMesh[kind]) m.frustumCulled = false; // they get about
+      }
       many("lantern", by("lantern"));
       // a fence along the far edges, trees and rocks beyond it: the street is a diorama, but a lived-in one
       const fence: THREE.Matrix4[] = [];
@@ -318,30 +349,31 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     mark.add(disc);
     mark.visible = false;
     scene.add(g, shadow, halo, mark);
-    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, btn: false, aim: 0, mark, disc, sees: false, team, catches: 0, gold: false, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, halo, pin, pinT: 4, told: 0, toldHold: false });
+    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, btn: false, aim: 0, mark, disc, safe: 0, team, catches: 0, gold: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, halo, pin, pinT: 4, told: 0, word: "" });
   };
   for (const p of room.players.values()) add(p);
   room.onJoin = add;
-  // the phone: its button says what a press does now (Pounce / Throw), the pad takes your team colour, and big moments get a word and a buzz
+  // the phone: its button says what a press does now (Pounce / Throw / Grab), the pad takes your team colour, and big moments get a word and a buzz
   const tell = (a: Avatar, f: Feedback) => room.send(a.who, f);
+  const word = (a: Avatar) => (a.hold || a.prop ? "Throw" : a.near ? "Grab" : "Pounce");
   const sync = (a: Avatar, now: number) => {
     a.told = now;
-    a.toldHold = !!a.hold;
-    tell(a, { label: { pounce: a.hold ? "Throw" : "Pounce" }, tint: hex(tone(TEAM_COLORS[a.team]).getHex()) });
+    a.word = word(a);
+    tell(a, { label: { pounce: a.word }, tint: hex(tone(TEAM_COLORS[a.team]).getHex()) });
   };
   room.onInput = (p, d) => {
     const a = avatars.get(p.id);
     const s = d as InputState | null;
-    // press to throw; with empty hands hold to aim and let go to pounce (latched: it can arrive just before you can act)
-    if (a && s?.pounce === true && !a.btn) (a.btn = true), a.hold ? (a.want = 0.15) : (a.aim = 1e-3);
+    // press to throw a chicken or grab a prop; else hold to aim and let go to pounce, or to throw the prop (latched: it can arrive just before you can act)
+    if (a && s?.pounce === true && !a.btn) (a.btn = true), (a.grab = a.hold ? undefined : a.near), a.hold || a.grab ? (a.want = 0.15) : (a.aim = 1e-3);
     else if (a && a.btn && s?.pounce !== true) {
       if (a.aim && s) a.want = 0.15; // a phone that dropped out lets go without a jump
       a.btn = false;
       a.aim = 0;
     }
     const stick = s?.move; // null = phone dropped: stand still
-    const v = (typeof stick === "object" ? stick : { x: 0, y: 0 }) as { x?: number; y?: number };
-    if (!a || typeof v.x !== "number" || typeof v.y !== "number") return;
+    const v = (stick && typeof stick === "object" ? stick : { x: 0, y: 0 }) as { x: number; y: number };
+    if (!a || !Number.isFinite(v.x) || !Number.isFinite(v.y)) return; // untrusted: one NaN would spread to every player it touches
     const len = Math.hypot(v.x, v.y);
     const k = over ? 0 : len > 1 ? 1 / len : 1; // clamp untrusted input to unit length
     a.ix = v.x * k;
@@ -361,15 +393,14 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     return h;
   };
   for (const p of henSpawns(seed)) addHen(p.x, p.z); // nine a side, the same spots turned round, and one in the middle of the road
-  const golden = addHen(0, 0, true); // waits out of sight until GOLD_AT (never in the lobby)
+  const goldens = GOLDEN_Z.map(() => addHen(0, 0, true)); // wait out of sight until GOLD_AT (never in the lobby)
   const loose = () => hens.filter((h) => h.state === "loose" || h.state === "held").length;
   const worth = (h: Chick) => (h.gold ? GOLD : 1);
   // its glow on the ground: gold in the middle, nothing at the rim
   const auraGeo = new THREE.CircleGeometry(1.7, 32).rotateX(-Math.PI / 2);
   auraGeo.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: auraGeo.attributes.position.count }, (_, i) => (i ? [0, 0, 0] : [0.6, 0.36, 0])).flat(), 3));
-  const aura = new THREE.Mesh(auraGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  aura.visible = false;
-  scene.add(aura);
+  const auras = goldens.map(() => new THREE.Mesh(auraGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
+  for (const m of auras) (m.visible = false), scene.add(m);
   const henShadows = new THREE.InstancedMesh(new THREE.CircleGeometry(0.3, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2e2530, transparent: true, opacity: 0.25, depthWrite: false }), hens.length);
   henShadows.frustumCulled = false;
   scene.add(henShadows);
@@ -455,7 +486,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       rows.push(row(hex(tone(TEAM_COLORS[t]).getHex()), `Team ${n}${sizes[t] < sizes[1 - t] ? " · Underdog" : ""}`, teamScore[t], "team"));
     });
     const left = document.createElement("small");
-    left.textContent = `Chickens loose: ${loose()}${golden.state === "loose" || golden.state === "held" ? ` · ★ Golden +${GOLD}` : ""}`;
+    const rich = goldens.filter((g) => g.state === "loose" || g.state === "held").length;
+    left.textContent = `Chickens loose: ${loose()}${rich ? ` · ★ ${rich} golden +${GOLD}` : ""}`;
     hud.replaceChildren(rows[0], left, rows[1]);
     coopTags.forEach((n, t) => n.set(String(teamScore[t]), hex(tone(TEAM_COLORS[t]).getHex())));
   };
@@ -525,15 +557,40 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     Object.assign(h, { x: p.x, z: p.z, y: p.y + 1.4, vy: 3, kx: (Math.random() - 0.5) * 4, kz: (Math.random() - 0.5) * 4, stun: 1.4 });
     burst(p.x, p.y + 1.6, p.z, 0xfff3df, { n: 8, speed: 2, up: 1, life: 0.5 });
   };
+  /** ...or of the crate: it just falls. */
+  const dropProp = (a: Avatar) => {
+    const k = a.prop;
+    if (!k) return;
+    a.prop = undefined;
+    const p = a.mesh.position;
+    Object.assign(k, { state: "air", x: p.x, z: p.z, y: p.y + 1.6, vy: 2, kx: (Math.random() - 0.5) * 3, kz: (Math.random() - 0.5) * 3, by: undefined });
+  };
   /** You are on the floor: tripped, run over, or bonked. `secs` of stars before you can get up. */
   const fall = (a: Avatar, secs: number, word: string, color = "#ffd661") => {
     const p = a.mesh.position;
     dropHen(a);
+    dropProp(a);
     a.state = "down";
     a.st = secs;
     a.spin = 0;
     pop(p.x, p.y + 2.1, p.z, word, color);
     burst(p.x, p.y + 1.7, p.z, 0xffd661, { n: 12, speed: 2.2, up: 2, life: 0.7 });
+  };
+
+  /** Can this player be knocked down now? Not in the air, on the floor, or just up again. */
+  const fair = (b: Avatar) => !b.air && b.state !== "down" && b.safe <= 0;
+  /** Someone, or something thrown, hits `b`: they fly about 4 m along (dx, dz) and lose what they hold. Teammates too. */
+  const knock = (b: Avatar, dx: number, dz: number, by: Avatar) => {
+    const q = b.mesh.position;
+    const h = b.hold;
+    fall(b, 1, h ? "TACKLE!" : pick(["KAPOW!", "BAM!", "Terbang!"]), "#ffffff");
+    if (h) h.stun = 0.5; // a scramble, not a free steal
+    Object.assign(b, { vx: 0, vz: 0, kx: dx * 6, kz: dz * 6, vy: 6, air: true, spin: 7, safe: SAFE }); // `safe` starts to run once they are up
+    ring(q.x, 0, q.z, 0xffffff, 1.6);
+    burst(q.x, 1, q.z, 0xfff3df, { n: 18, speed: 3.5, up: 2.5, life: 0.7 });
+    sfx.play("thwack");
+    tell(b, { note: h ? "Tackled!" : "Knocked over!", buzz: 200 });
+    tell(by, { note: h ? "Tackle!" : "Hit!", flash: "pounce" });
   };
 
   /** The pounce you would make now: its speeds, the ground it passes over (walls stop it) and where the hands come down. */
@@ -547,12 +604,13 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const vy = DIVE_UP * (k < 1 ? 0.8 : 1);
     const secs = (2 * vy) / GRAVITY;
     const q = { x: p.x, z: p.z };
-    const path: [number, number][] = [];
+    const path: [number, number, number][] = []; // x, z and the height to draw it at
     for (let i = 0; i < STEPS; i++) {
+      const t = ((i + 1) / STEPS) * secs;
       q.x += (fx_ * v * secs) / STEPS;
       q.z += (fz_ * v * secs) / STEPS;
       walls(q, RADIUS);
-      path.push([q.x, q.z]);
+      path.push([q.x, q.z, 1.2 + vy * t - (GRAVITY / 2) * t * t - (i / STEPS) * 0.9]);
     }
     return { ang, fx_, fz_, v, vy, secs, path, x: q.x + fx_ * REACH, z: q.z + fz_ * REACH };
   };
@@ -576,33 +634,132 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     });
     return Math.hypot(q.x - l.x, q.z - l.z);
   };
-  /** The jump to make: full length, or shorter if that is what lands on a chicken (running right up to one must not mean flying over it). `sees`: it will be caught, unless it dodges. */
+  /** The jump to make: full length, or shorter if that is what lands on someone (running right up to a chicken must not mean flying over it). `sees`: it will hit, unless they turn or dodge. */
   const leap = (a: Avatar) => {
     const p = a.mesh.position;
     const near = hens.filter((c) => c.state === "loose" && c.y < 0.5 && Math.hypot(c.x - p.x, c.z - p.z) < 6.5);
-    const full = jump(a, 1);
-    // a rival with a chicken straight ahead: that is who you are jumping at
-    const foe = [...avatars.values()].some((b) => {
-      const q = b.mesh.position;
-      const d = Math.hypot(q.x - p.x, q.z - p.z);
-      return b.team !== a.team && b.hold && d < 6 && ((q.x - p.x) * full.fx_ + (q.z - p.z) * full.fz_) / d > 0.9;
-    });
-    for (const short of foe ? [1] : [1, 0.75, 0.5, 0.25]) {
-      const l = short === 1 ? full : jump(a, short);
-      if (near.some((c) => foresee(c, l, p) < SURE)) return { ...l, sees: true };
+    const foes = [...avatars.values()].filter((b) => b.team !== a.team && fair(b));
+    const on = (b: Avatar, l: ReturnType<typeof jump>) => Math.hypot(b.mesh.position.x + b.vx * l.secs - l.x, b.mesh.position.z + b.vz * l.secs - l.z) < SURE;
+    const tries = [1, 0.75, 0.5, 0.25].map((short) => jump(a, short));
+    const settled = hens.filter((c) => c.state === "pen" && c.team !== a.team && performance.now() - c.penT >= ROOST);
+    // first a rival who carries a chicken, then a loose chicken, then one settled in their coop, then any rival
+    for (const hits of [
+      (l: ReturnType<typeof jump>) => foes.some((b) => b.hold && on(b, l)),
+      (l: ReturnType<typeof jump>) => near.some((c) => foresee(c, l, p) < SURE),
+      (l: ReturnType<typeof jump>) => inPen(l.x, l.z, 0.3) === 1 - a.team && settled.some((c) => Math.hypot(c.x - l.x, c.z - l.z) < HAND),
+      (l: ReturnType<typeof jump>) => foes.some((b) => on(b, l)),
+    ]) {
+      const l = tries.find(hits);
+      if (l) return { ...l, sees: true };
     }
-    return { ...full, sees: false };
+    return { ...tries[0], sees: false };
   };
 
-  // --- the golden catch: when a pounce at the golden chicken will land on it, time slows and the camera goes in to watch ---
-  let show: { a: Avatar; got: boolean; out: boolean; t: number; dir: THREE.Vector3 } | undefined;
+  // --- crates and barrels: grab one, carry it overhead, throw it. It stays where it lands, solid again ---
+  const TALL = new Set(["tree", "rambutan", "pole"]);
+  /** Does something flying at height y hit this, or pass over it? Trunks, poles and houses always; a car, a stall or a hutch when low. */
+  const tall = (hit: ReturnType<typeof walls>, y: number) => !!hit && ("kind" in hit ? TALL.has(hit.kind) : Math.min(hit.w, hit.d) > (y < 2 ? 1.2 : 3));
+  /** The throw you would make now, like `leap`: its path, where it comes down, and whether it will hit a rival on the way. */
+  const lob = (a: Avatar) => {
+    const p = a.mesh.position;
+    const ang = Math.hypot(a.ix, a.iz) > 0.3 ? Math.atan2(a.ix, a.iz) : a.mesh.rotation.y;
+    const fx_ = Math.sin(ang);
+    const fz_ = Math.cos(ang);
+    const secs = (THROW_UP + Math.sqrt(THROW_UP ** 2 + 2 * GRAVITY * OVERHEAD)) / GRAVITY;
+    const q = { x: p.x + fx_ * 0.6, z: p.z + fz_ * 0.6 };
+    const path: [number, number, number][] = [];
+    let sees = false;
+    for (let i = 0; i < STEPS; i++) {
+      const t = ((i + 1) / STEPS) * secs;
+      const y = OVERHEAD + THROW_UP * t - (GRAVITY / 2) * t * t;
+      const to = { x: q.x + (fx_ * THROW * secs) / STEPS, z: q.z + (fz_ * THROW * secs) / STEPS };
+      if (!tall(walls({ ...to }, 0.3), y)) Object.assign(q, to);
+      sees ||= y < 2.2 && [...avatars.values()].some((b) => b.team !== a.team && fair(b) && Math.hypot(b.mesh.position.x + b.vx * t - q.x, b.mesh.position.z + b.vz * t - q.z) < 0.8);
+      path.push([q.x, q.z, y]);
+    }
+    return { ang, fx_, fz_, path, x: q.x, z: q.z, sees };
+  };
+  /** The crate or barrel right in front of an empty-handed player, unless a chicken is just as close. */
+  const within = (a: Avatar) => {
+    if (a.state !== "walk" || a.air || a.hold || a.prop || a.aim || over) return;
+    const p = a.mesh.position;
+    const [fx_, fz_] = facing(a);
+    let best: Loose | undefined;
+    let bd = 0.45;
+    for (const k of loot) {
+      const d = Math.hypot(k.x - p.x, k.z - p.z);
+      if (k.state === "rest" && d - k.disc.r - RADIUS < bd && (k.x - p.x) * fx_ + (k.z - p.z) * fz_ > d * 0.5) (bd = d - k.disc.r - RADIUS), (best = k);
+    }
+    return best && !hens.some((c) => c.state === "loose" && Math.hypot(c.x - p.x, c.z - p.z) < 1.4) ? best : undefined;
+  };
+  const take = (a: Avatar, k: Loose) => {
+    if (k.state !== "rest" || Math.hypot(k.x - a.mesh.position.x, k.z - a.mesh.position.z) > 2) return; // someone was quicker
+    k.state = "held";
+    k.still = false;
+    k.disc.x = k.disc.z = 1e3; // out of everyone's way
+    a.prop = k;
+    sfx.play("pop", { pitch: 0.6 });
+    burst(k.x, 0.2, k.z, 0xfff3df, { n: 8, speed: 1.5, up: 0.8, life: 0.5 });
+  };
+  const hurl = (a: Avatar) => {
+    const k = a.prop!;
+    const l = lob(a);
+    const p = a.mesh.position;
+    a.mesh.rotation.y = l.ang;
+    a.prop = undefined;
+    a.punch = 0.3;
+    Object.assign(k, { state: "air", x: p.x + l.fx_ * 0.6, z: p.z + l.fz_ * 0.6, y: OVERHEAD, vy: THROW_UP, kx: l.fx_ * THROW, kz: l.fz_ * THROW, by: a });
+    sfx.play("whoosh", { pitch: 0.7 });
+  };
+  const flyProp = (k: Loose, h: number) => {
+    k.vy -= GRAVITY * h;
+    k.y += k.vy * h;
+    k.x = THREE.MathUtils.clamp(k.x + k.kx * h, -HALF_W + 0.5, HALF_W - 0.5);
+    k.z = THREE.MathUtils.clamp(k.z + k.kz * h, -HALF_D + 0.5, HALF_D - 0.5);
+    k.roll += h * 9;
+    const q = { x: k.x, z: k.z };
+    const hit = walls(q, 0.3);
+    if (tall(hit, k.y)) {
+      // off a trunk, a pole or a house (and a palm drops a coconut)
+      Object.assign(k, { x: q.x, z: q.z, kx: k.kx * -0.3, kz: k.kz * -0.3, by: undefined });
+      sfx.play("thud");
+      const tr = trees.find((o) => o.disc === hit);
+      if (tr) bump(tr, performance.now());
+    }
+    if (k.by) {
+      const v = Math.hypot(k.kx, k.kz) || 1;
+      for (const b of avatars.values()) {
+        const o = b.mesh.position;
+        if (b === k.by || !fair(b) || k.y > o.y + 2.3 || Math.hypot(o.x - k.x, o.z - k.z) > 0.95) continue;
+        knock(b, k.kx / v, k.kz / v, k.by);
+        Object.assign(k, { kx: k.kx * -0.2, kz: k.kz * -0.2, vy: 3, by: undefined });
+        break;
+      }
+      for (const c of hens) if (c.state === "loose" && c.stun < 1 && k.y < 0.9 && Math.hypot(c.x - k.x, c.z - k.z) < 0.8) Object.assign(c, { stun: 2.5, vy: 3 }), pop(c.x, 1.3, c.z, "Kok?!", "#ffffff"), sfx.play("cluck", { pitch: 0.8 });
+    }
+    if (k.y > 0) return;
+    k.y = 0;
+    k.by = undefined;
+    sfx.play("thud", { pitch: 1.3, vol: 0.7 });
+    burst(k.x, 0.1, k.z, 0xfff3df, { n: 10, speed: 2, up: 0.8, life: 0.5 });
+    const pen = inPen(k.x, k.z, 0.4);
+    if (pen >= 0) return void Object.assign(k, { vy: 5.5, kx: 0, kz: (Math.sign(k.z - PENS[pen].z) || 1) * 5 }); // a coop is for chickens: it bounces out over the side fence
+    if (k.vy < -4) return void Object.assign(k, { vy: k.vy * -0.25, kx: k.kx * 0.35, kz: k.kz * 0.35 });
+    const at = { x: k.x, z: k.z };
+    for (let i = 0; i < 8 && walls(at, k.disc.r); i++); // never inside something else
+    Object.assign(k, { state: "rest", x: at.x, z: at.z, vy: 0, kx: 0, kz: 0, roll: 0 });
+    Object.assign(k.disc, at);
+  };
+
+  // --- the golden catch: when a pounce at a golden chicken will land on it, time slows and the camera goes in to watch ---
+  let show: { a: Avatar; g: Chick; got: boolean; out: boolean; t: number; dir: THREE.Vector3 } | undefined;
   let zoom = 0; // 0 the whole field, 1 close up
   const focus = new THREE.Vector3();
   const close = new THREE.Vector3();
-  const spotlight = (a: Avatar, l: ReturnType<typeof jump>) => {
+  const spotlight = (a: Avatar, g: Chick, l: ReturnType<typeof jump>) => {
     // from the side where no house or trunk stands in front of the lens, looking down a little
     const az = [0, 0.6, -0.6, 1.2, -1.2].find((w) => [1.5, 3, 4.5, 6, 7.5].every((d) => clear(l.x + Math.sin(w) * d, l.z + Math.cos(w) * d, 0.9))) ?? 0;
-    show = { a, got: false, out: false, t: 0, dir: new THREE.Vector3(Math.sin(az) * 0.8, 0.6, Math.cos(az) * 0.8) };
+    show = { a, g, got: false, out: false, t: 0, dir: new THREE.Vector3(Math.sin(az) * 0.8, 0.6, Math.cos(az) * 0.8) };
     focus.set((a.mesh.position.x + l.x) / 2, 2, (a.mesh.position.z + l.z) / 2);
     a.pinT = 3; // who is it?
     sfx.play("whoosh", { pitch: 0.4 });
@@ -636,7 +793,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       g.dir = bolt(g, l, p);
       g.scared = true;
       g.think = l.secs;
-      if (g.gold && finish && !over && !show) spotlight(a, l);
+      if (g.gold && finish && !over && !show) spotlight(a, g, l);
     }
     a.kx = a.kz = 0;
     a.squash = -0.6; // crouch, then pop
@@ -678,7 +835,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     h.release = finish ? 0 : performance.now() + 4500;
     h.penT = performance.now();
     if (finish) teamScore[team] += worth(h);
-    if (credit && credit.team === team) credit.catches++, (credit.gold ||= h.gold), tell(credit, { note: h.gold ? `Golden! +${GOLD}` : "+1!", flash: "pounce", buzz: h.gold ? 200 : 40 });
+    if (credit && credit.team === team) credit.catches++, (credit.gold += +h.gold), tell(credit, { note: h.gold ? `Golden! +${GOLD}` : "+1!", flash: "pounce", buzz: h.gold ? 200 : 40 });
     else if (credit) tell(credit, { note: "Wrong coop!" });
     sfx.play("ding", { pitch: team ? 0.75 : 1 }); // each coop has its own note
     const col = TEAM_COLORS[team];
@@ -725,40 +882,24 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const hz = p.z + fz_ * REACH;
     ring(hx, 0, hz, 0xfff3df, CATCH);
     a.squash = 0.8;
-    const sure = show?.a === a && golden.state === "loose" && Math.hypot(golden.x - hx, golden.z - hz) < CATCH + 0.4; // everyone is watching: it is the golden one or nothing
-    // hands on a rival: a carrier is tackled (the chicken flies loose), anyone else is shoved aside. Never a teammate.
-    let foe: Avatar | undefined;
-    let fd = HAND;
-    for (const b of avatars.values()) {
-      const q = b.mesh.position;
-      const d = Math.hypot(q.x - hx, q.z - hz);
-      if (b !== a && b.team !== a.team && !b.air && b.state !== "down" && d < fd && !sure) (fd = d), (foe = b);
-    }
-    if (foe) {
-      const q = foe.mesh.position;
-      const d = Math.hypot(q.x - p.x, q.z - p.z) || 1;
-      a.state = "prone";
-      if (foe.hold) {
-        const h = foe.hold;
-        fall(foe, 0.8, "TACKLE!", "#ffffff");
-        h.stun = 0.5; // a scramble, not a free steal
-        a.st = 0.6;
-        sfx.play("thwack");
-        tell(foe, { note: "Tackled!", buzz: 200 });
-        tell(a, { note: "Tackle!", flash: "pounce" });
-      } else {
-        foe.kx += ((q.x - p.x) / d) * 5.4; // about 0.9 m: clears a gate
-        foe.kz += ((q.z - p.z) / d) * 5.4;
-        foe.squash = 0.5;
-        pop(q.x, 2.2, q.z, "SHOVE!", "#ffffff");
-        a.st = 0.35;
-        sfx.play("thwack", { pitch: 1.4, vol: 0.5 });
-        tell(foe, { note: "Shoved!" });
+    const sure = show?.a === a && show.g.state === "loose" && Math.hypot(show.g.x - hx, show.g.z - hz) < CATCH + 0.4 ? show.g : undefined; // everyone is watching: it is the golden one or nothing
+    // hands on a player: first a rival with a chicken, last a teammate
+    const under = (ok: (b: Avatar) => boolean) => {
+      let best: Avatar | undefined;
+      let bd = CATCH;
+      for (const b of avatars.values()) {
+        const d = Math.hypot(b.mesh.position.x - hx, b.mesh.position.z - hz);
+        if (b !== a && fair(b) && ok(b) && d < bd) (bd = d), (best = b);
       }
-      ring(q.x, 0, q.z, 0xffffff, 1.6);
-      burst(q.x, 1, q.z, 0xfff3df, { n: 14, speed: 3, up: 2, life: 0.6 });
-      return;
-    }
+      return best;
+    };
+    const topple = (b: Avatar) => {
+      knock(b, fx_, fz_, a);
+      a.state = "prone";
+      a.st = 0.45;
+    };
+    const carrier = sure ? undefined : under((b) => b.team !== a.team && !!b.hold);
+    if (carrier) return topple(carrier);
     // hands in the rival coop: a chicken that has settled there (4 s) is knocked back out of the gate, one point off their score
     const rival = 1 - a.team;
     if (inPen(hx, hz, 0.3) === rival && !sure) {
@@ -770,7 +911,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       }
       if (out) return flush(a, out);
     }
-    let best = sure ? golden : undefined;
+    let best = sure;
     let bd = sure ? 0 : CATCH;
     for (const h of hens) {
       const d = Math.hypot(h.x - hx, h.z - hz);
@@ -793,6 +934,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       sfx.play("cluck", { pitch: 1.2 });
       tell(a, { note: "Got one!", flash: "pounce", buzz: best.gold ? 200 : 40 });
     } else {
+      const other = under((b) => b.team !== a.team) ?? under(() => true);
+      if (other) return topple(other);
       const rock = rockAt(field, hx, hz, 0.2) ?? rockAt(field, p.x, p.z); // a chicken under the hands is caught even beside a boulder
       if (rock) return tripOnRock(a, rock);
       a.state = "prone";
@@ -821,7 +964,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     finish(
       ids.map((id) => {
         const a = avatars.get(id)!;
-        return { id, detail: `${a.catches} caught${a.gold ? " ★ golden" : ""} · ${TEAM_NAMES[a.team]} ${teamScore[a.team]}`, winner: teamScore[a.team] === best };
+        return { id, detail: `${a.catches} caught${a.gold ? ` ★ ${a.gold} golden` : ""} · ${TEAM_NAMES[a.team]} ${teamScore[a.team]}`, winner: teamScore[a.team] === best };
       }),
       winners.length > 1 ? `Both coops ${best}: a draw!` : `Team ${winners[0]} wins! ${best} to ${Math.min(...teamScore)}`,
     );
@@ -872,7 +1015,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       armsOut = 1.1;
       legL = -1.3 + Math.sin(t * 13) * 0.4; // on the back, legs kicking at the sky
       legR = -1.3 - Math.sin(t * 13) * 0.4;
-    } else if (a.hold) (arms = -2.85 + Math.sin(t * 18) * 0.1), (elbow = -0.2), (armsOut = -0.05); // a wriggling chicken held up high
+    } else if (a.hold || a.prop) (arms = -2.85 + Math.sin(t * 18) * 0.1), (elbow = -0.2), (armsOut = -0.05); // a wriggling chicken (or a crate) held up high
     else if (a.punch > 0) (arms = -Math.PI / 2), (elbow = -0.1);
     else if (a.aim > 0.1) (arms = 0.9), (elbow = -0.3), (lean = 0.5); // low, arms back, ready to spring
     a.tilt = ease(a.tilt, tilt, a.state === "dive" ? 30 : 16);
@@ -944,12 +1087,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     let dt = real;
     if (show) {
       if (show.got) show.t += real;
-      if (over || (show.got ? show.t > LOOK || show.a.hold !== golden : show.a.state !== "dive")) show.out = true;
+      if (over || (show.got ? show.t > LOOK || show.a.hold !== show.g : show.a.state !== "dive")) show.out = true;
       zoom = THREE.MathUtils.clamp(zoom + (show.out ? -real / 0.7 : real / 0.45), 0, 1);
       dt *= show.out ? THREE.MathUtils.lerp(1, SLOW, zoom) : show.got ? STILL : SLOW;
       t0 += now - last; // the round clock waits
       for (const c of hens) c.penT += now - last;
-      for (const a of avatars.values()) (a.hurt = Math.max(a.hurt, 1)), (a.want = 0); // nobody is run over, or jumps, while they cannot see themselves (nor in the first second after)
+      for (const a of avatars.values()) (a.hurt = Math.max(a.hurt, 1)), (a.safe = Math.max(a.safe, 1)), (a.want = 0); // nobody is run over, knocked down, or jumps, while they cannot see themselves (nor in the first second after)
       if (show.out && zoom <= 0) (show = undefined), camera.position.copy(camBase), camera.lookAt(aim);
     }
     last = now;
@@ -969,16 +1112,18 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       st.hour(roundHour(el / ROUND, 9.5)); // a bright morning, dusk at 60%, then the street by lamplight
       dusk = st.dark();
       fill.intensity = dusk * 0.45;
-      if (golden.state === "off" && el >= GOLD_AT) {
-        // the golden chicken drops in on the middle of the road, as far from one yard as from the other
-        Object.assign(golden, { state: "loose", x: 0, z: 0, y: 5, vy: 0, stun: 0.8 });
-        golden.m.root.visible = true;
-        say(`★ Ayam emas! +${GOLD}`, "#ffd661");
-        ring(0, 0, 0, 0xffd661, 3);
-        burst(0, 1, 0, 0xffd661, { n: 50, speed: 5, up: 5, life: 1.3 });
+      if (goldens[0].state === "off" && el >= GOLD_AT) {
+        // the golden chickens drop in along the middle of the road, as far from one yard as from the other
+        goldens.forEach((g, i) => {
+          Object.assign(g, { state: "loose", x: 0, z: GOLDEN_Z[i], y: 5 + i, vy: 0, stun: 0.8 });
+          g.m.root.visible = true;
+          ring(0, 0, g.z, 0xffd661, 3);
+          burst(0, 1, g.z, 0xffd661, { n: 40, speed: 5, up: 5, life: 1.3 });
+        });
+        say(`★ ${goldens.length} ayam emas! +${GOLD}`, "#ffd661");
         sfx.play("ding", { pitch: 1.5 });
         sfx.play("squawk", { pitch: 1.4 });
-        for (const a of avatars.values()) tell(a, { note: `Golden chicken! +${GOLD}`, buzz: 80 });
+        for (const a of avatars.values()) tell(a, { note: `Golden chickens! +${GOLD}`, buzz: 80 });
         drawHud();
       }
     } else if (!finish) st.hour(10);
@@ -1068,6 +1213,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         shake = 0.9;
         ring(p.x, 0, p.z, 0xffffff, 2);
       }
+      for (const k of loot) {
+        if (k.state !== "rest" || !carHits(c.lane, c.z, k.x, k.z, k.disc.r)) continue;
+        k.disc.x = k.disc.z = 1e3;
+        Object.assign(k, { state: "air", still: false, kx: (k.x >= LANES[c.lane] ? 1 : -1) * 6, kz: c.dir * 5, vy: 7, by: undefined }); // off the road it goes
+        sfx.play("crash", { vol: 0.5 });
+      }
       for (const h of hens) {
         if (h.state !== "loose" || h.y > 0.8 || !carHits(c.lane, c.z, h.x, h.z, 0.1)) continue;
         const side = h.x >= LANES[c.lane] ? 1 : -1;
@@ -1127,7 +1278,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       tr.sway = Math.max(0, tr.sway - dt * 0.9);
       if (tr.sway > 0 || !tr.still) {
         // a bumped palm sways; once it stops it is put upright one last time, then left alone
-        palmAt.makeRotationFromEuler(palmTurn.set(Math.cos(t * 13) * 0.05 * tr.sway, tr.disc.x * 3, Math.sin(t * 17) * 0.07 * tr.sway)).scale(palmSize).setPosition(tr.disc.x, 0, tr.disc.z);
+        palmAt.makeRotationFromEuler(palmTurn.set(Math.cos(t * 13) * 0.05 * tr.sway, tr.disc.x * 3, Math.sin(t * 17) * 0.07 * tr.sway, "XYZ")).scale(palmSize).setPosition(tr.disc.x, 0, tr.disc.z);
         for (const im of palms) im.setMatrixAt(tr.i, mat4.multiplyMatrices(palmAt, im.userData.part)), (im.instanceMatrix.needsUpdate = true);
         tr.still = tr.sway <= 0;
       }
@@ -1146,10 +1297,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
 
     // --- players ---
     for (const a of avatars.values()) {
-      if (!!a.hold !== a.toldHold || now - a.told > 3000) sync(a, now); // on change, and now and then for a phone that reloaded
+      a.near = within(a);
+      a.safe = Math.max(0, a.safe - (a.state === "down" ? 0 : dt));
+      if (word(a) !== a.word || now - a.told > 3000) sync(a, now); // on change, and now and then for a phone that reloaded
       a.hurt = Math.max(0, a.hurt - dt);
       a.punch = Math.max(0, a.punch - dt);
-      if (a.want > 0 && !over && a.state === "walk" && !a.air) (a.want = 0), a.hold ? throwHen(a) : dive(a);
+      if (a.want > 0 && !over && a.state === "walk" && !a.air) (a.want = 0), a.hold ? throwHen(a) : a.grab ? take(a, a.grab) : a.prop ? hurl(a) : dive(a);
       a.want = Math.max(0, a.want - dt);
       if (a.aim) a.aim += dt;
       if ((a.state === "prone" || a.state === "down") && !a.air) {
@@ -1168,7 +1321,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         const g = grip(field, p.x, p.z);
         if (a.state === "walk") {
           const e = Math.min(1, GRIP * (g.kind === "mud" ? 0.4 : g.kind === "puddle" ? 0.7 : 1) * h);
-          const top = SPEED * g.k * (a.hold && !under[a.team] ? CARRY : a.aim ? AIM : 1) * (over ? 0 : 1);
+          const top = SPEED * g.k * ((a.hold && !under[a.team]) || a.prop ? CARRY : a.aim ? AIM : 1) * (over ? 0 : 1);
           a.vx += (a.ix * top - a.vx) * e;
           a.vz += (a.iz * top - a.vz) * e;
         } else if (a.state === "prone") {
@@ -1225,9 +1378,10 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       a.pinT -= dt;
       const show = !finish || a.pinT > 0;
       a.pin.sprite.visible = show;
-      if (show) a.pin.set(a.who.name, a.who.color), a.pin.sprite.position.set(p.x, p.y + (a.hold ? 4.8 : 3.8), p.z), (a.pin.sprite.material.opacity = finish ? Math.min(1, a.pinT * 2) : 0.85);
+      if (show) a.pin.set(a.who.name, a.who.color), a.pin.sprite.position.set(p.x, p.y + (a.hold || a.prop ? 4.8 : 3.8), p.z), (a.pin.sprite.material.opacity = finish ? Math.min(1, a.pinT * 2) : 0.85);
       a.shadow.position.set(p.x, 0.04, p.z);
       a.halo.visible = !!a.hold;
+      a.shadow.visible = a.safe <= 0 || a.state === "down" || Math.sin(now / 40) > 0; // your ring flickers while you cannot be knocked down
       if (a.hold) a.halo.position.set(p.x, 0.06, p.z), a.halo.scale.setScalar(1 + 0.12 * Math.sin(t * 9)), (a.halo.material.opacity = 0.55 + 0.3 * Math.sin(t * 9));
       a.shadow.scale.setScalar(Math.max(0.4, 1 - p.y * 0.25));
       if (a.state === "walk" && (a.ix || a.iz)) {
@@ -1265,24 +1419,44 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     // --- aiming: the arc of the jump, and a ring where the hands would land that lights up when a chicken will be in it ---
     let n = 0;
     for (const a of avatars.values()) {
-      a.mark.visible = a.aim > 0 && a.state === "walk" && !a.air && !a.hold && !over && !show;
+      const k = a.near;
+      a.mark.visible = (!!k || a.aim > 0) && a.state === "walk" && !a.air && !a.hold && !over && !show;
       if (!a.mark.visible) continue;
-      const l = leap(a);
-      a.sees = l.sees;
+      if (k) {
+        // a ring round the crate you can pick up
+        a.mark.position.set(k.x, 0.09, k.z);
+        a.mark.scale.setScalar((k.disc.r + 0.35) / CATCH);
+        a.mark.material.color.copy(WHITE);
+        a.disc.material.opacity = 0;
+        continue;
+      }
+      const l = a.prop ? lob(a) : leap(a);
       a.mark.position.set(l.x, 0.09, l.z);
-      a.mark.scale.setScalar(a.sees ? 1 + 0.05 * Math.sin(t * 16) : 1);
-      a.mark.material.color.copy(a.sees ? WHITE : tone(a.who.color));
+      a.mark.scale.setScalar((a.prop ? 0.75 : 1) * (l.sees ? 1 + 0.05 * Math.sin(t * 16) : 1));
+      a.mark.material.color.copy(l.sees ? WHITE : tone(a.who.color));
       a.disc.material.color.copy(a.mark.material.color); // white, never red: red is for hazards
-      a.disc.material.opacity = a.sees ? 0.4 : 0.18;
+      a.disc.material.opacity = l.sees ? 0.4 : 0.18;
       for (let i = 0; i < STEPS && n < dots.instanceMatrix.count; i++) {
-        const s = ((i + 1) / STEPS) * l.secs;
-        dots.setMatrixAt(n, mat4.makeTranslation(l.path[i][0], 1.2 + l.vy * s - (GRAVITY / 2) * s * s - (i / STEPS) * 0.9, l.path[i][1]));
-        dots.setColorAt(n++, a.sees ? WHITE : tone(a.who.color));
+        dots.setMatrixAt(n, mat4.makeTranslation(l.path[i][0], l.path[i][2], l.path[i][1]));
+        dots.setColorAt(n++, l.sees ? WHITE : tone(a.who.color));
       }
     }
     dots.count = n;
     dots.instanceMatrix.needsUpdate = true;
     if (dots.instanceColor) dots.instanceColor.needsUpdate = true;
+
+    // --- crates and barrels ---
+    for (const a of avatars.values()) if (a.prop) Object.assign(a.prop, { x: a.mesh.position.x, z: a.mesh.position.z, y: a.mesh.position.y + OVERHEAD, ry: a.mesh.rotation.y });
+    for (let s = 0; s < steps; s++) for (const k of loot) if (k.state === "air") flyProp(k, h);
+    for (const k of loot) {
+      const parts = lootMesh[k.disc.kind];
+      if (!parts || k.still) continue;
+      // it tumbles about its middle, 0.45 m up
+      palmAt.makeRotationFromEuler(palmTurn.set(k.roll, k.ry, 0, "YXZ")).multiply(mat4.makeTranslation(0, -0.45, 0));
+      palmAt.elements[12] += k.x, palmAt.elements[13] += k.y + 0.45, palmAt.elements[14] += k.z;
+      for (const im of parts) im.setMatrixAt(k.i, mat4.multiplyMatrices(palmAt, im.userData.part)), (im.instanceMatrix.needsUpdate = true);
+      k.still = k.state === "rest";
+    }
 
     // --- chickens ---
     for (const t of [0, 1]) hens.filter((c) => c.state === "pen" && c.team === t).sort((x, y) => x.penT - y.penT).forEach((c, i) => (c.slot = i));
@@ -1293,10 +1467,13 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     });
     henShadows.instanceMatrix.needsUpdate = true;
     henDraw.update();
-    aura.visible = golden.state !== "off";
-    aura.position.set(golden.x, 0.07, golden.z);
-    aura.scale.setScalar(1 + 0.12 * Math.sin(t * 5));
-    if (aura.visible && Math.random() < dt * 9) burst(golden.x + (Math.random() - 0.5) * 0.8, golden.y + 0.4 + Math.random(), golden.z + (Math.random() - 0.5) * 0.8, 0xffd661, { n: 1, speed: 0.3, up: 0.8, life: 0.8 });
+    goldens.forEach((g, i) => {
+      const aura = auras[i];
+      aura.visible = g.state !== "off";
+      aura.position.set(g.x, 0.07, g.z);
+      aura.scale.setScalar(1 + 0.12 * Math.sin(t * 5 + i));
+      if (aura.visible && Math.random() < dt * 9) burst(g.x + (Math.random() - 0.5) * 0.8, g.y + 0.4 + Math.random(), g.z + (Math.random() - 0.5) * 0.8, 0xffd661, { n: 1, speed: 0.3, up: 0.8, life: 0.8 });
+    });
     // a balai roof fades while someone is under it
     roofs.forEach((r, i) => {
       const b = BALAI[i];
@@ -1333,7 +1510,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (show) {
       const p = show.a.mesh.position;
       const k = 1 - Math.exp(-5 * real);
-      if (show.a.state === "dive") v3.set((p.x + golden.x) / 2, 2, (p.z + golden.z) / 2);
+      if (show.a.state === "dive") v3.set((p.x + show.g.x) / 2, 2, (p.z + show.g.z) / 2);
       else v3.set(p.x, 3.4, p.z); // the catcher, and what they hold up, clear of the scoreboard
       focus.lerp(v3, k);
       const e = THREE.MathUtils.smoothstep(zoom, 0, 1);
@@ -1499,19 +1676,22 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       state: (id: string) => at(id)?.state,
       team: (id: string) => at(id)?.team,
       holding: (id: string) => !!at(id)?.hold,
-      pounce: (id: string) => (at(id).want = 0.15),
-      aim: (id: string) => (at(id)?.mark.visible ? { x: at(id).mark.position.x, z: at(id).mark.position.z, hit: at(id).sees } : null),
+      pounce: (id: string) => ((at(id).grab = undefined), (at(id).want = 0.15)),
+      aim: (id: string) => (at(id)?.mark.visible ? { x: at(id).mark.position.x, z: at(id).mark.position.z, hit: at(id).disc.material.opacity > 0.3 } : null),
       show: () => (show ? (show.out ? "out" : show.got ? "got" : "fly") : ""),
       catches: (id: string) => at(id)?.catches,
       teleport: (id: string, x: number, z: number) => {
         const a = at(id);
-        if (a) Object.assign(a, { kx: 0, kz: 0, vx: 0, vz: 0, vy: 0, air: false, state: "walk", st: 0, spin: 0 }), a.mesh.position.set(x, 0, z);
+        if (a) Object.assign(a, { kx: 0, kz: 0, vx: 0, vz: 0, vy: 0, air: false, state: "walk", st: 0, spin: 0, safe: 0 }), a.mesh.position.set(x, 0, z);
       },
       face: (id: string, ry: number) => at(id) && (at(id).mesh.rotation.y = ry),
       surface: (id: string) => grip(field, at(id).mesh.position.x, at(id).mesh.position.z).kind,
-      hens: () => hens.filter((c) => c.state !== "off").map((c) => ({ x: c.x, z: c.z, y: c.y, state: c.state, team: c.team, stun: c.stun, gold: c.gold })), // the golden one is the last
+      hens: () => hens.filter((c) => c.state !== "off").map((c) => ({ x: c.x, z: c.z, y: c.y, state: c.state, team: c.team, stun: c.stun, gold: c.gold })), // the golden ones are the last three
       park: (i: number, x: number, z: number, stun = 60) => hens[i] && Object.assign(hens[i], { x, z, y: 0, vy: 0, kx: 0, kz: 0, stun, state: "loose", tell: 0, fluster: 0 }),
       hops: () => hops,
+      props: () => loot.map((k) => ({ x: k.x, z: k.z, y: k.y, state: k.state, r: k.disc.r })),
+      placeProp: (i: number, x: number, z: number) => (Object.assign(loot[i], { x, z, y: 0, state: "rest", still: false }), Object.assign(loot[i].disc, { x, z })),
+      word: (id: string) => at(id)?.word,
       give: (id: string, i: number) => {
         const a = at(id);
         const c = hens[i];

@@ -78,7 +78,7 @@ const GAMES = {
   // climb in cycles, one limb off the bark at a time: left foot, right foot, left hand, right hand
   "panjat-kelapa": {
     story: "panjat-kelapa--round",
-    ready: "window.__lcg && window.__lcg.dressed()",
+    ready: "window.__lcg",
     secs: 8,
     drive: `${prelude}
       const order = ["lf", "rf", "lh", "rh"], P = 2, DRAG = 0.35; // DRAG: panjat-kelapa.ts

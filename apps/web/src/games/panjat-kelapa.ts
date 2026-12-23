@@ -22,10 +22,10 @@ type Wire = Partial<Record<Limb, { x: number; y: number } | false>>;
  * which limbs are yours (`{ limbs }`, again every few seconds, so a reloaded phone recovers):
  *   one limb   → one big pad on its side
  *   two limbs  → a pad each side (both hands, or both feet)
- *   four limbs → each side a hand pad, a "both" seam (hand and foot at once: two thumbs on the seams jump) and a foot pad
+ *   four limbs → each side a hand pad and a foot pad
  *   none       → a word to cheer the climber on
  * Sends `{ [limb]: { x, y } | false }` for your limbs: the drag (-1..1, y down) while pressed, `false` when not. A press
- * goes at once (the host times it: a jump needs everyone together); a lift sends the final drag, then `false`.
+ * goes at once; a lift sends the final drag, then `false`.
  */
 const limbPads = (zones: Zones, link: Link): Cleanup => {
   const btns = new Map<string, HTMLElement>(); // limb -> its own pad, for `flash`
@@ -101,7 +101,6 @@ const limbPads = (zones: Zones, link: Link): Cleanup => {
     } else if (limbs.length === 4)
       for (const [zone, hand, foot] of [[zones.left, "lh", "lf"], [zones.right, "rh", "rf"]] as const) {
         btns.set(hand, put(zone, pad([hand], NAMES[hand], "small")));
-        put(zone, pad([hand, foot], "both", "seam"));
         btns.set(foot, put(zone, pad([foot], NAMES[foot], "small foot")));
       }
     else for (const l of limbs) btns.set(l, put(isLeft(l) ? zones.left : zones.right, pad([l], NAMES[l], isHand(l) ? "" : "foot")));
@@ -129,7 +128,7 @@ const limbPads = (zones: Zones, link: Link): Cleanup => {
 export const panjatKelapa: Game = {
   id: "panjat-kelapa",
   title: "Panjat Kelapa",
-  blurb: "Climb a coconut palm together: every phone is a hand or a foot. Press to let go, drag to reach, lift to grab, and never let two go at once. Weave past the ants, find the notches in the moss, and jump the zinc rat guard all at once. One climber for up to four, or race two teams side by side.",
+  blurb: "Climb a coconut palm together: every phone is a hand or a foot. Press to let go, drag to reach, lift to grab, and never let two go at once. Drag sideways to go round the trunk, where the bark may be drier and the ants fewer. Grab the coins on the way, somewhere new every round, and hold on: the higher you get, the more the palm bends. One climber for up to four, or race two teams side by side.",
   modes: [
     { id: "together", label: "One climber" },
     { id: "race", label: "Race" },

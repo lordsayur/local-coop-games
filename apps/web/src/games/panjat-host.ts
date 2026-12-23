@@ -1,22 +1,21 @@
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Feedback, InputState } from "../controls";
-import { clay, loadKit, tone } from "../kit";
+import { clay, tone } from "../kit";
 import { FORE, HIP, SHIN, THIGH, UPPER, buddy, type Buddy } from "../kit/buddy";
 import { seeThrough } from "../kit/hud";
 import { Particles } from "../kit/particles";
 import { sfx } from "../kit/sfx";
 import { roundHour, stage } from "../kit/stage";
 import type { Player, Room } from "../net";
-import { TEAM_COLORS, TEAM_NAMES, bake, balai, hat, house, lamps, pool } from "./ayam-art";
+import { TEAM_COLORS, TEAM_NAMES, bake, hat, lamps } from "./ayam-art";
 import type { Cleanup, Finish, Options, Result } from "./index";
+import { PALMS, kampong, palms as grow, rad } from "./panjat-art";
 import {
-  ANTS, BAND, LIMBS, MOSS, NAMES, RINGS, ROUND, RUNG, RUNGS, TOP, TREE, assign, clamp, climber, height, isHand, pelvis, press, ready, release, step, surface, target,
+  ANTS, BAND, LIMBS, NAMES, R0, RINGS, ROUND, TOP, assign, clamp, climber, height, isHand, mid, coins, mossy, pelvis, press, release, step, surface, takes, target, TOP_POINTS,
   type Climber, type Ev, type Limb, type Pose, type Pt, type Roles,
 } from "./panjat-map";
 
-const TX = [-2.2, 2.2]; // the two palms (one climber uses the first)
-const R0 = 0.3; // trunk space to the trunk: x (m across the face) / R0 = the angle round it
 const S = 1.1; // the climber, a little over life size
 const SINK = 0.08; // its hips hang this far under its pelvis (the hands hold 1.25 m up, over its hat)
 const SHORT: Record<Limb, string> = { lh: "LH", rh: "RH", lf: "LF", rf: "RF" };
@@ -41,8 +40,6 @@ const bend = (joint: THREE.Group, d: THREE.Vector3, arm: boolean) => {
   joint.children.find((o) => o instanceof THREE.Group)!.rotation.x = arm ? -fold : fold;
   joint.scale.set(1, far / n, 1);
 };
-/** The trunk's radius at height y: a gentle taper. */
-const rad = (y: number) => 0.33 - 0.09 * clamp(y / TREE, 0, 1);
 const hex = (c: THREE.ColorRepresentation) => `#${tone(c).getHexString()}`;
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const txt = (el: HTMLElement, s: string) => el.textContent !== s && (el.textContent = s);
@@ -55,7 +52,7 @@ interface Hud {
   m: HTMLElement;
   chips: Record<Limb, HTMLElement>;
   bal: HTMLElement;
-  spring: HTMLElement;
+  coins: HTMLElement;
   tip: HTMLElement;
 }
 interface Climb {
@@ -68,101 +65,22 @@ interface Climb {
   ends: Record<Limb, THREE.Vector3>; // where each hand and foot is drawn (eased)
   drag: Partial<Record<Limb, Pt>>; // the last drag of each pressed pad
   down: Set<Limb>; // pads held, as the phones last said
-  stale: Set<Limb>; // ...held through a fall, a fizzle or a refused press: ignored until lifted
+  stale: Set<Limb>; // ...held through a fall or a refused press: ignored until lifted
   y: number; // drawn pelvis height (eased)
-  hop: number; // the jump arc, 1 -> 0
+  x: number; // drawn side of the trunk (eased): the camera follows it round
+  look: number; // how far the big screen's mouse has turned the view away from the climber, radians
+  got: Set<number>; // the coins it has, by number
   slide: number; // seconds of a fall slide left
   reset: number; // lobby: seconds until a climber at the top starts again
   hud: Hud;
 }
 
 /**
- * One coconut palm, in trunk space (see `panjat-map.ts`), base at the origin: bark with leaf-scar rings, rope rings, moss with
- * light carved notches (the only holds in it), the zinc rat guard, red-washed ant nests, a crown of fronds and its coconuts.
- */
-function palm(): THREE.Group {
-  const g = new THREE.Group();
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const p = c.getContext("2d")!;
-  p.fillStyle = "#9c7d5e";
-  p.fillRect(0, 0, 64, 64);
-  for (let k = 0; k < 4; k++) {
-    p.fillStyle = "#6d5441"; // a leaf scar...
-    p.fillRect(0, k * 16 + 11, 64, 3);
-    p.fillStyle = "#b8987a"; // ...and its lit lip
-    p.fillRect(0, k * 16 + 14, 64, 2);
-  }
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(4, TREE * 2.5); // a ring every 10 cm
-  map.anisotropy = 4;
-  const band = (y0: number, y1: number, out: number, m: THREE.Material, open = true, t0 = 0, tl = Math.PI * 2) => {
-    const o = new THREE.Mesh(new THREE.CylinderGeometry(rad(y1) + out, rad(y0) + out, y1 - y0, 32, 1, open, t0, tl), m);
-    o.position.y = (y0 + y1) / 2;
-    o.castShadow = o.receiveShadow = true;
-    g.add(o);
-    return o;
-  };
-  const ring = (y: number, out: number, tube: number, m: THREE.Material) => {
-    const o = new THREE.Mesh(new THREE.TorusGeometry(rad(y) + out, tube, 6, 32), m);
-    o.rotation.x = Math.PI / 2;
-    o.position.y = y;
-    o.castShadow = true;
-    g.add(o);
-  };
-  band(0, TREE, 0, clay(0xffffff, { map, roughness: 0.9, bump: 0.06 }), false);
-  const moss = clay(tone(0x5f8f3e), { roughness: 0.95, bump: 0.14 });
-  const notch = clay(tone(0xe2c08e), { roughness: 0.8 }); // fresh-cut wood: reads as "hold here"
-  for (const m of MOSS) band(m.y0, m.y1, 0.014, moss);
-  for (const y of RUNGS) band(y - RUNG * 0.8, y + RUNG * 0.8, 0.024, notch);
-  const zinc = clay(0x97a1a8, { roughness: 0.38, metalness: 0.9, sheen: 0, bump: 0.004 }); // galvanised grey: paler read as a plastic pipe
-  band(BAND.y0, BAND.y1, 0.03, zinc);
-  ring(BAND.y0, 0.035, 0.016, zinc);
-  ring(BAND.y1, 0.035, 0.016, zinc);
-  const rope = clay(tone(0xd9b77a), { roughness: 0.9, bump: 0.12 });
-  for (const y of RINGS) if (y > 0) ring(y, 0.03, 0.035, rope);
-  const nest = new THREE.MeshBasicMaterial({ color: tone(0xd2462b), transparent: true, opacity: 0.3, depthWrite: false });
-  for (const a of ANTS) band(a.y0, a.y1, 0.008, nest, true, a.x0 / R0, (a.x1 - a.x0) / R0).castShadow = false;
-  // the crown: nine fronds that rise and droop, and the coconuts the climb is for
-  const leaf = clay(tone(0x4f9a44), { roughness: 0.7, side: THREE.DoubleSide });
-  for (let k = 0; k < 9; k++) {
-    const f = new THREE.Group();
-    f.rotation.y = (k / 9) * Math.PI * 2 + 0.2;
-    f.position.y = TREE - 0.05;
-    let x = 0.15;
-    let y = 0;
-    let a = 0.55;
-    for (let s = 0; s < 5; s++) {
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.03, 0.5 - s * 0.08), leaf);
-      seg.position.set(x + Math.cos(a) * 0.28, y + Math.sin(a) * 0.28, 0);
-      seg.rotation.z = a;
-      seg.castShadow = true;
-      f.add(seg);
-      x += Math.cos(a) * 0.54;
-      y += Math.sin(a) * 0.54;
-      a -= 0.36;
-    }
-    g.add(f);
-  }
-  const green = clay(tone(0x7a9a3a), { roughness: 0.6 });
-  const brown = clay(tone(0x9a6a3c), { roughness: 0.7 });
-  for (let k = 0; k < 6; k++) {
-    const a = -0.9 + k * 0.36;
-    const o = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), k % 3 ? green : brown);
-    o.position.set(Math.sin(a) * (rad(TOP) + 0.12), TOP + 0.14 + (k % 2) * 0.12, Math.cos(a) * (rad(TOP) + 0.12));
-    o.castShadow = true;
-    g.add(o);
-  }
-  return bake(g);
-}
-
-/**
- * The yard: one coconut palm, or two side by side for a race (`opts.mode` "race", or five players or more), each with its
+ * The kampong: one coconut palm to climb, or two for a race (`opts.mode` "race", or five players or more), each with its
  * climber and, for two, its own half of the screen. With no `finish` it is the lobby: practice, no clock, the top plays a
  * fanfare and starts that climber again. With `finish` it is a round of `ROUND` s: one climber wins at the top or runs out
- * of time; in a race the first to the top wins, or the higher top hand at 0:00. Rules: `panjat-map.ts`.
+ * of time; coins hang on the bark; the camera goes round the trunk with its climber (drag the big screen to look about). In a race the first to the top ends it and
+ * earns `TOP_POINTS`; the most points win (a coin is one), then the higher hand. Rules: `panjat-map.ts`.
  */
 export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, opts: Options): Cleanup {
   const st = stage(root);
@@ -170,59 +88,32 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
   const race = opts.mode === "race";
   const dust = new Particles(scene, { glow: false, size: 0.18, gravity: 4, drag: 2 }); // bark dust, leaves: matter
   const fx = new Particles(scene); // the sparkle at the top
+  const haze = new Particles(scene, { glow: false, size: 0.5, gravity: -0.4, drag: 0.6 }); // the stalls' charcoal smoke
   sfx.log.length = 0; // tests read what this yard played
-  let gone = false;
   let over = false;
   const v3 = new THREE.Vector3();
   const tmp = new THREE.Vector3();
-  /** A point on palm i at trunk-space (x, y), `out` metres off the bark. */
-  const onTrunk = (i: number, x: number, y: number, out: number, v: THREE.Vector3) => {
-    const r = rad(y) + out;
-    return v.set(TX[i] + r * Math.sin(x / R0), y, r * Math.cos(x / R0));
-  };
+  const quat = new THREE.Quaternion();
+  const UP = new THREE.Vector3(0, 1, 0);
+  const palms = grow(scene);
+  /** A point on palm i at trunk-space (x, y), `out` metres off the bark, wherever the trunk has bent to. */
+  const onTrunk = (i: number, x: number, y: number, out: number, v: THREE.Vector3) => palms[i].at(x, y, out, v);
 
-  // --- the yard: a raised diorama base, a house and a balai behind, kit palms, bushes and a fence (they load a moment later) ---
-  const earth = new THREE.Mesh(new RoundedBoxGeometry(26, 1.6, 14, 4, 0.35), clay(0x94544a, { roughness: 0.9, bump: 0.05 }));
-  earth.position.y = -0.9;
-  const turf = new THREE.Mesh(new RoundedBoxGeometry(26.3, 0.32, 14.3, 4, 0.15), clay(0x61a34d, { roughness: 0.85, bump: 0.04 }));
-  turf.position.y = -0.17;
-  earth.receiveShadow = turf.receiveShadow = true;
-  st.ground.position.y = -4;
-  st.ground.scale.setScalar(2.5); // past the fog's far end: from the crown the plain melts into haze instead of ending in a rim
-  const home = house(0xf2727a);
-  home.position.set(1.2, 0, -5);
-  home.scale.setScalar(0.8);
-  const hut = balai();
-  hut.position.set(-8, 0, -2.5);
-  scene.add(earth, turf, home, hut);
-  // at night: lit windows, the lanterns' pools on the grass, and a warm lamp that goes up with each climber, so the next holds stay readable
-  for (const [x, z] of [[-4.4, -1.2], [4.8, -1.4]]) pool(scene, x, 0.02, z, 3);
+  // --- the kampong round them, and what lights it after dark ---
+  const place = kampong(scene);
+  st.shadowReach(27);
+  st.ground.position.y = -0.12;
+  st.ground.scale.setScalar(2); // the far country, past the painted ground
+  (st.ground.material as THREE.MeshStandardMaterial).color.set(0x64853c);
+  // a warm lamp goes up with each climber, so the next holds stay readable at night
   const fill = new THREE.HemisphereLight(0xa8c4ff, 0x6a5a48, 0);
-  const torches = TX.map(() => new THREE.PointLight(0xffc890, 0, 9, 1.6));
+  const torches = PALMS.map(() => new THREE.PointLight(0xffc890, 0, 9, 1.6));
   scene.add(fill, ...torches);
-  const palms = [palm()];
-  palms.push(palms[0].clone());
-  palms.forEach((p, i) => ((p.position.x = TX[i]), scene.add(p)));
-  let dressed = false;
-  loadKit()
-    .then((k) => {
-      if (gone) return;
-      const at = (x: number, z: number, ry = 0, s = 1) => new THREE.Matrix4().makeRotationY(ry).scale(new THREE.Vector3(s, s, s)).setPosition(x, 0, z);
-      scene.add(k.many("tree", [at(-9, -4.5, 1), at(8.5, -5.2, 2.2), at(-5.5, -6.2, 0.4, 0.9), at(11, 1.5, 3), at(-11.5, 2, 4.1)]));
-      scene.add(k.many("bush", [at(-3.8, -2.4, 0.3, 1.3), at(4.6, -2, 1.1, 1.2), at(-7, 3, 2, 1.4), at(7.5, 3.5, 0.8, 1.2)]));
-      const fence: THREE.Matrix4[] = [];
-      for (let x = -12; x <= 12; x += 1.9) fence.push(at(x, -6.8));
-      scene.add(k.many("fence", fence));
-      scene.add(k.many("rock", [at(-0.6, 2.4, 0.5, 0.6), at(5.5, 1, 2, 0.8)]));
-      scene.add(k.many("lantern", [at(-4.4, -1.2), at(4.8, -1.4)]));
-      dressed = true;
-    })
-    .catch((e) => console.error("kit failed to load", e));
 
   // kerengga: weaver ants that never sit still, drawn in one call for both palms (the first palm's come first)
   let seed = 3;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const ants = TX.flatMap((_, i) => ANTS.flatMap((r) => Array.from({ length: 14 }, () => ({ i, r, x: r.x0 + rnd() * (r.x1 - r.x0), y: r.y0 + rnd() * (r.y1 - r.y0), ph: rnd() * 6.3 }))));
+  const ants = PALMS.flatMap((_, i) => ANTS.flatMap((r) => Array.from({ length: 16 }, () => ({ i, r, x: r.x0 + rnd() * (r.x1 - r.x0), y: r.y0 + rnd() * (r.y1 - r.y0), ph: rnd() * 6.3 }))));
   const antMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.024, 6, 4), clay(tone(0xc9452a), { roughness: 0.5 }), ants.length);
   antMesh.frustumCulled = false;
   scene.add(antMesh);
@@ -232,9 +123,35 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     ants.forEach((a, j) => {
       const x = clamp(a.x + Math.sin(t * 1.3 + a.ph) * 0.03, a.r.x0, a.r.x1);
       const y = clamp(a.y + Math.cos(t * 1.1 + a.ph * 1.7) * 0.04, a.r.y0, a.r.y1);
-      antMesh.setMatrixAt(j, antAt.makeScale(antSize.x, antSize.y, antSize.z).setPosition(onTrunk(a.i, x, y, 0.016, v3)));
+      antMesh.setMatrixAt(j, antAt.makeScale(antSize.x, antSize.y, antSize.z).setPosition(onTrunk(a.i, x, y, 0.026, v3)));
     });
     antMesh.instanceMatrix.needsUpdate = true;
+  };
+
+  // the coins: the same ones on both palms, so a race is fair, somewhere new every round; each palm's come one after the other
+  const loot = coins(Math.random);
+  const coinGeo = mergeGeometries([new THREE.CylinderGeometry(0.13, 0.13, 0.03, 24), new THREE.TorusGeometry(0.13, 0.02, 6, 24).rotateX(Math.PI / 2), new THREE.BoxGeometry(0.1, 0.05, 0.1).rotateY(Math.PI / 4)].map((g) => g.toNonIndexed())).rotateX(Math.PI / 2);
+  const LAMPLIT = new THREE.Color(0x9c9400);
+  const gold = clay(0xf7ae0c, { roughness: 0.3, metalness: 0.5, sheen: 0, bump: 0, emissive: 0xffa400 });
+  const coinMesh = new THREE.InstancedMesh(coinGeo, gold, loot.length * PALMS.length);
+  coinMesh.frustumCulled = false;
+  scene.add(coinMesh);
+  const coinAt = new THREE.Matrix4();
+  const spin = new THREE.Quaternion();
+  const size = new THREE.Vector3();
+  /** Turn the coins about, on the trunk wherever it has bent to; a taken one is gone, and so are those of a palm nobody climbs. */
+  const shine = (t: number) => {
+    climbs.forEach((cl, i) =>
+      loot.forEach((p, n) => {
+        const there = i < roles.climbers && !cl.got.has(n);
+        onTrunk(i, p.x, p.y + 0.02 * Math.sin(t * 2.4 + n), 0.2, v3);
+        palms[i].turn(p.y, quat).multiply(spin.setFromAxisAngle(UP, p.x / R0 + 0.7 * Math.sin(t * 2 + n))); // it rocks from side to side: its face always shows
+        coinMesh.setMatrixAt(i * loot.length + n, coinAt.compose(v3, quat, size.setScalar(there ? 1 : 0)));
+      }),
+    );
+    coinMesh.instanceMatrix.needsUpdate = true;
+    gold.emissiveIntensity = 0.45 - 0.22 * st.dark(); // the eye has opened up by night: less, or they bleach
+    gold.color.setHex(0xf7ae0c).lerp(LAMPLIT, st.dark()); // and greener, as the warm lamp turns gold to copper
   };
 
   // --- effects ---
@@ -243,7 +160,7 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
   const pop = (cl: Climb, text: string, color: string) => {
     const cam = views[cl.i];
     if (!cam) return;
-    const v = v3.set(TX[cl.i], cl.y + 1.5, 0.8).project(cam);
+    const v = onTrunk(cl.i, cl.x, cl.y + 1.5, 0.5, v3).project(cam);
     const w = root.clientWidth / views.length;
     const el = document.createElement("b");
     el.className = "pop";
@@ -253,23 +170,23 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     root.append(el);
   };
 
-  // --- the HUD: one panel per climber (height, who drives which limb, balance, the jump) ---
+  // --- the HUD: one panel per climber (height, who drives which limb, balance, coins) ---
   const makeHud = (i: number): Hud => {
     const el = document.createElement("div");
     el.className = "hud climb";
     el.style.setProperty("--c", hex(TEAM_COLORS[i]));
-    el.innerHTML = `<b class="name"></b><span class="meter">${RINGS.map((r) => `<i class="tick" style="left:${((r / TOP) * 100).toFixed(1)}%"></i>`).join("")}<i class="rival"></i><i class="me"></i></span><small class="m"></small><span class="chips">${LIMBS.map((l) => `<span data-l="${l}"></span>`).join("")}</span><span class="bal"><i></i></span><small class="spring"></small><small class="tip"></small>`;
+    el.innerHTML = `<b class="name"></b><b class="coins"></b><span class="meter">${RINGS.map((r) => `<i class="tick" style="left:${((r / TOP) * 100).toFixed(1)}%"></i>`).join("")}<i class="rival"></i><i class="me"></i></span><small class="m"></small><span class="chips">${LIMBS.map((l) => `<span data-l="${l}"></span>`).join("")}</span><span class="bal"><i></i></span><small class="tip"></small>`;
     root.append(el);
     const q = (s: string) => el.querySelector<HTMLElement>(s)!;
     const chips = {} as Record<Limb, HTMLElement>;
     for (const l of LIMBS) chips[l] = q(`[data-l="${l}"]`);
-    return { el, name: q(".name"), me: q(".me"), rival: q(".rival"), m: q(".m"), chips, bal: q(".bal i"), spring: q(".spring"), tip: q(".tip") };
+    return { el, name: q(".name"), me: q(".me"), rival: q(".rival"), m: q(".m"), chips, bal: q(".bal i"), coins: q(".coins"), tip: q(".tip") };
   };
 
   // --- the climbers ---
   const tipGeo = new THREE.SphereGeometry(0.11, 14, 10);
   const ghostGeo = new THREE.SphereGeometry(0.17, 14, 10); // a halo round the hand's ball
-  const climbs: Climb[] = TX.map((_, i) => {
+  const climbs: Climb[] = PALMS.map((_, i) => {
     const fig = buddy({ shirt: TEAM_COLORS[i], shorts: 0x4a4f5c, strap: 0x3fae6a, sling: true, hat: !!i }); // the climber: rope across the chest, parang at the hip
     const cap = hat(i); // the team's hat: seen from behind it is what says which climber is which
     if (!i) {
@@ -281,7 +198,6 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     fig.chest.add(cap);
     bake(fig.chest, false);
     fig.root.scale.setScalar(S);
-    fig.root.rotation.y = Math.PI; // hugging the trunk, its back to the camera
     scene.add(fig.root);
     const pivots: Record<Limb, THREE.Group> = { lh: fig.armR, rh: fig.armL, lf: fig.legR, rf: fig.legL }; // turned round, its own left is on our left
     const tips = {} as Climb["tips"];
@@ -294,7 +210,6 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
       tm.transparent = true;
       tm.depthTest = false;
       const t = new THREE.Mesh(tipGeo, tm);
-      t.castShadow = true;
       t.renderOrder = 2;
       scene.add(t);
       tips[l] = t;
@@ -305,7 +220,7 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
       ghosts[l] = gh;
       ends[l] = onTrunk(i, c.at[l].x, c.at[l].y, 0.09, new THREE.Vector3());
     }
-    return { i, c, fig, pivots, tips, ghosts, ends, drag: {}, down: new Set<Limb>(), stale: new Set<Limb>(), y: pelvis(c.at), hop: 0, slide: 0, reset: 0, hud: makeHud(i) };
+    return { i, c, fig, pivots, tips, ghosts, ends, drag: {}, down: new Set<Limb>(), stale: new Set<Limb>(), y: pelvis(c.at), x: 0, look: 0, got: new Set<number>(), slide: 0, reset: 0, hud: makeHud(i) };
   });
 
   // --- who drives what: worked out again whenever the players change (`assign` in the map) ---
@@ -346,7 +261,7 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     antMesh.count = roles.climbers > 1 ? ants.length : ants.length / 2;
     for (const cl of climbs) {
       const on = cl.i < roles.climbers;
-      cl.fig.root.visible = palms[cl.i].visible = on;
+      cl.fig.root.visible = on;
       cl.hud.el.style.display = on ? "" : "none";
       cl.hud.el.classList.toggle("left", roles.climbers > 1 && cl.i === 0);
       for (const l of LIMBS) cl.tips[l].visible = on, cl.tips[l].material.color.copy(tone(room.players.get(ownerOf(roles, cl.i, l) ?? "")?.color ?? 0xd8d0c4));
@@ -358,6 +273,22 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
   const log: { i: number; e: Ev["e"]; l?: Limb; h?: number }[] = []; // for tests
   let t0 = performance.now();
   const stale = (cl: Climb) => (cl.stale = new Set(cl.down)); // pads held through it must be lifted before they work again
+  /** Set the trunk swinging the way it leans (m/s at the crown), the harder the higher the climber. */
+  const shove = (cl: Climb, v: number) => {
+    const { x, z } = PALMS[cl.i].rest;
+    palms[cl.i].kick(x * v * 0.5, z * v * 0.5);
+  };
+  /** A limb has just grabbed: is there a coin under it? */
+  const grab = (cl: Climb, l: Limb) =>
+    loot.forEach((p, n) => {
+      if (cl.got.has(n) || !takes(cl.c.at[l], p)) return;
+      cl.got.add(n);
+      sfx.play("ding", { pitch: 1.5 + cl.got.size * 0.05 });
+      fx.burst(onTrunk(cl.i, p.x, p.y, 0.2, tmp), tone(0xffd661), { n: 16, speed: 1.8, up: 1.2, life: 0.7 });
+      pop(cl, "+1", "#ffd661");
+      toOwner(cl, l, { note: "+1 coin!", buzz: 40 });
+      place.cheer(cl.i, 0.35);
+    });
   const handle = (cl: Climb, evs: Ev[]) => {
     for (const ev of evs) {
       log.push({ i: cl.i, ...ev });
@@ -366,7 +297,9 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
       if (ev.e === "grip") {
         sfx.play("thud", { pitch: 1.5 + Math.random() * 0.3, vol: 0.5 });
         puff(at, 3);
+        palms[cl.i].kick(Math.sin(cl.x / R0) * 0.12, Math.cos(cl.x / R0) * 0.12); // the trunk gives a little with every pull
         toOwner(cl, ev.l!, { flash: ev.l });
+        grab(cl, ev.l!);
       } else if (ev.e === "slip") {
         sfx.play("squelch");
         pop(cl, "Licin! Slip!", "#cfe6ff");
@@ -376,36 +309,23 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
         puff(at, 6, 0xd2462b);
         pop(cl, "Kerengga! Ouch!", "#ff8a6a");
         toOwner(cl, ev.l!, { note: "Stung!", buzz: 150 });
-      } else if (ev.e === "crouch") {
-        sfx.play("whoosh", { pitch: 0.6 });
-        toAll(cl, { note: "Swipe up, let go!", buzz: 40 });
-      } else if (ev.e === "fizzle") {
-        sfx.play("thud", { pitch: 0.7 });
-        pop(cl, "Grip first!", "#ffd661");
-        toAll(cl, { note: "Grip first!", buzz: 80 });
-        stale(cl);
-      } else if (ev.e === "abort") {
-        pop(cl, "Steady…", "#fff3df");
-        stale(cl);
-      } else if (ev.e === "jump") {
-        sfx.play("whoosh", { pitch: 1.3 });
-        cl.hop = 1;
-        puff(onTrunk(cl.i, 0, cl.c.at.lf.y, 0.1, tmp), 10);
-        pop(cl, `Lompat! +${(ev.h ?? 0).toFixed(1)} m`, "#5fd6a4");
-        toAll(cl, { note: "Jump!", buzz: 50 });
       } else if (ev.e === "fall") {
         sfx.play("fall");
         cl.slide = Math.max(cl.c.busy, 0.6);
+        shove(cl, -3); // the weight is gone: it whips back
         cl.drag = {};
         stale(cl);
         pop(cl, "Jatuh! Fall!", "#ff8a6a");
         toAll(cl, { note: "Fall!", buzz: 300 });
       } else if (ev.e === "ring") {
         sfx.play("ding");
+        place.cheer(cl.i, 0.8);
         pop(cl, `${ev.h} m!`, "#ffd661");
       } else if (ev.e === "top") {
         sfx.play("fanfare");
-        fx.burst(onTrunk(cl.i, 0, TOP, 0.3, tmp), tone(0xffd661), { n: 40, speed: 3, up: 2, life: 1.2 });
+        place.cheer(cl.i);
+        shove(cl, 3);
+        fx.burst(onTrunk(cl.i, cl.x, TOP, 0.3, tmp), tone(0xffd661), { n: 40, speed: 3, up: 2, life: 1.2 });
         dust.burst(tmp, tone(0x6fbf5a), { n: 16, speed: 2, up: 1.5, life: 1.4 });
         pop(cl, "Dapat kelapa! Top!", "#ffd661");
         toAll(cl, { note: "Top!", buzz: 200 });
@@ -421,7 +341,7 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     if (over || team === undefined || team >= roles.climbers) return;
     const cl = climbs[team];
     const s = d as InputState | null;
-    const now = performance.now() / 1000; // a press is timed when it arrives: the jump needs everyone together
+    const now = performance.now() / 1000; // the rules keep when each press came
     for (const l of roles.limbs.get(p.id) ?? []) {
       const v = s?.[l]; // untrusted: only your own limbs, only finite numbers
       if (v && typeof v === "object" && Number.isFinite(v.x) && Number.isFinite(v.y)) {
@@ -458,28 +378,27 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     if (winner === null) sfx.play("whistle");
     const n = roles.climbers;
     const hs = climbs.map((cl) => Math.min(TOP, height(cl.c.at)));
+    const score = climbs.map((cl) => cl.got.size + (cl.i === winner ? TOP_POINTS : 0));
+    const count = (k: number) => `${k} coin${k === 1 ? "" : "s"}`;
     const m = (t: number) => (hs[t] >= TOP ? "the top" : `${hs[t].toFixed(1)} m`);
     let title: string;
     let win: (t: number) => boolean;
     if (n === 1) {
-      title = winner === 0 ? `Top in ${fmt(el)}!` : `Out of time at ${hs[0].toFixed(1)} m`;
+      title = winner === 0 ? `Top in ${fmt(el)} with ${count(score[0] - TOP_POINTS)}!` : `Out of time at ${hs[0].toFixed(1)} m, ${count(score[0])}`;
       win = () => winner === 0;
-    } else if (winner !== null) {
-      title = `${TEAM_NAMES[winner]} wins! Top in ${fmt(el)}`;
-      win = (t) => t === winner;
-    } else if (Math.abs(hs[0] - hs[1]) <= 0.05) {
-      title = `A draw at ${hs[0].toFixed(1)} m!`;
+    } else if (score[0] === score[1] && Math.abs(hs[0] - hs[1]) <= 0.05) {
+      title = `A draw, ${score[0]}–${score[1]} on points!`;
       win = () => true;
     } else {
-      const lead = hs[0] > hs[1] ? 0 : 1;
-      title = `${TEAM_NAMES[lead]} wins! ${hs[lead].toFixed(1)} m to ${hs[1 - lead].toFixed(1)} m`;
+      const lead = (score[0] - score[1] || hs[0] - hs[1]) > 0 ? 0 : 1; // the same points: the higher climber
+      title = score[0] === score[1] ? `${TEAM_NAMES[lead]} wins! ${hs[lead].toFixed(1)} m to ${hs[1 - lead].toFixed(1)} m` : `${TEAM_NAMES[lead]} wins, ${score[lead]}–${score[1 - lead]} on points!`;
       win = (t) => t === lead;
     }
     const part = (id: string) => {
       const ls = roles.limbs.get(id) ?? [];
       return ls.length === 4 ? "all four" : ls.length ? ls.map((l) => NAMES[l].toLowerCase()).join(" + ") : "cheering";
     };
-    const res: Result[] = [...roles.team].map(([id, t]) => ({ id, detail: `${n > 1 ? `${TEAM_NAMES[t]} · ` : ""}${part(id)} · ${m(t)}`, winner: win(t) }));
+    const res: Result[] = [...roles.team].map(([id, t]) => ({ id, detail: `${n > 1 ? `${TEAM_NAMES[t]} · ` : ""}${part(id)} · ${m(t)} · ${count(climbs[t].got.size)}`, winner: win(t) }));
     res.sort((a, b) => +!!b.winner - +!!a.winner || hs[roles.team.get(b.id)!] - hs[roles.team.get(a.id)!]);
     finish(res, title);
   };
@@ -490,24 +409,26 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     const k = (r: number) => 1 - Math.exp(-dt * r);
     const sliding = cl.slide > 0;
     cl.slide = Math.max(0, cl.slide - dt);
-    cl.hop = Math.max(0, cl.hop - dt * 2);
-    cl.y += (pelvis(c.at) - (c.crouch ? 0.15 : 0) - cl.y) * k(sliding ? 2.4 : cl.hop > 0 ? 10 : 7);
+    cl.y += (pelvis(c.at) - cl.y) * k(sliding ? 2.4 : 7);
+    cl.x += (mid(c.at) - cl.x) * k(7);
+    palms[cl.i].update(dt, t, cl.y + 0.4, cl.x);
     const wob = c.busy > 0 ? 0 : 1 - c.bal; // a climber running out of balance wobbles
     const fig = cl.fig;
-    fig.root.position.set(TX[cl.i] + Math.sin(t * 9) * 0.05 * wob, cl.y + Math.sin(Math.PI * cl.hop) * 0.25 - HIP * S - SINK, rad(cl.y) + 0.27);
+    // it hangs off the trunk on its own side, tilted as the trunk is there
+    const hips = cl.y - SINK;
+    palms[cl.i].turn(hips, fig.root.quaternion).multiply(quat.setFromAxisAngle(UP, cl.x / R0 + Math.PI));
+    onTrunk(cl.i, cl.x + Math.sin(t * 9) * 0.05 * wob, hips, 0.27, fig.root.position).sub(tmp.set(0, HIP * S, 0).applyQuaternion(fig.root.quaternion));
     fig.body.rotation.z = Math.sin(t * 9) * 0.22 * wob + (sliding ? Math.sin(t * 22) * 0.08 : 0);
     fig.root.updateMatrixWorld(true);
     if (sliding && Math.random() < 0.6) puff(cl.ends.lh, 1), puff(cl.ends.rh, 1);
     for (const l of LIMBS) {
       const free = c.free[l] !== undefined;
       let goal: Pt = c.at[l];
-      let lift = 0;
-      if (free && c.crouch) lift = clamp(-(cl.drag[l]?.y ?? 0), 0, 1) * 0.25; // coiled, showing the swipe
-      else if (free) goal = target(c, l, cl.drag[l] ?? { x: 0, y: 0 });
-      onTrunk(cl.i, goal.x, goal.y + lift, 0.09, tmp);
+      if (free) goal = target(c, l, cl.drag[l] ?? { x: 0, y: 0 });
+      onTrunk(cl.i, goal.x, goal.y, 0.09, tmp);
       cl.ends[l].lerp(tmp, k(sliding ? 2.4 : free ? 22 : 14));
       const gh = cl.ghosts[l]; // where it would grab: green on bark or a notch, red where it would slip or sting
-      gh.visible = free && !c.crouch && !over;
+      gh.visible = free && !over;
       if (gh.visible) gh.position.copy(tmp), gh.material.color.set(surface(l, goal.x, goal.y) === "grip" ? 0x5fd6a4 : 0xff5a4a);
       const piv = cl.pivots[l];
       bend(piv, piv.parent!.worldToLocal(v3.copy(cl.ends[l])).sub(piv.position), isHand(l));
@@ -516,13 +437,36 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     }
   };
   const camY = [1.6, 1.6];
+  const camX = [0, 0];
+  let intro = finish ? 1 : 0;
   const aim = (cl: Climb, dt: number) => {
     const cam = views[cl.i];
     if (!cam) return;
     camY[cl.i] += (Math.max(1.6, cl.y + 1) - camY[cl.i]) * (1 - Math.exp(-dt * 2.5));
-    cam.position.set(TX[cl.i] + 2.2, camY[cl.i] + 0.35, 6.5); // a three-quarter view from the climber's side, the next holds in sight
-    cam.lookAt(TX[cl.i], camY[cl.i], 0);
+    camX[cl.i] += (cl.x / R0 - camX[cl.i]) * (1 - Math.exp(-dt * 3));
+    if (turning !== cl.i) cl.look *= Math.exp(-dt * 1.2); // let go of the mouse and it comes back behind the climber
+    const y = camY[cl.i];
+    const a = camX[cl.i] + cl.look + 0.33; // a three-quarter view from the climber's side, the next holds in sight
+    const high = clamp(y / TOP, 0, 1);
+    const wide = intro * intro * (3 - 2 * intro); // a round opens on the whole palm, then comes in to its climber
+    const far = 6.8 + 3 * high + 11 * wide; // further off up high, to see the trunk bend and the kampong below
+    onTrunk(cl.i, 0, y + 4.4 * wide, -rad(y + 4.4 * wide), tmp); // the middle of the trunk, wherever it has gone
+    cam.position.set(tmp.x + Math.sin(a) * far, tmp.y + 0.35 + 0.9 * high + 1.5 * wide, tmp.z + Math.cos(a) * far);
+    cam.lookAt(tmp);
   };
+  // drag the big screen with a mouse (or a finger) to look round the tree
+  let turning = -1;
+  const canvas = st.renderer.domElement;
+  canvas.style.touchAction = "none";
+  canvas.addEventListener("pointerdown", (e) => {
+    const r = canvas.getBoundingClientRect();
+    turning = Math.min(views.length - 1, Math.floor(((e.clientX - r.left) / r.width) * views.length));
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (turning >= 0) climbs[turning].look -= (e.movementX / canvas.clientWidth) * views.length * Math.PI * 1.5;
+  });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"] as const) canvas.addEventListener(ev, () => (turning = -1));
   const drawHud = (cl: Climb) => {
     const h = cl.hud;
     const c = cl.c;
@@ -538,22 +482,21 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
       const ch = h.chips[l];
       const id = ownerOf(roles, cl.i, l);
       txt(ch, `${SHORT[l]} ${id ? (room.players.get(id)?.name ?? "?") : "—"}`); // names are untrusted: text only
-      ch.classList.toggle("on", c.free[l] !== undefined); // lit while pressed: the jump's sync dots
+      ch.classList.toggle("on", c.free[l] !== undefined);
       ch.classList.toggle("stung", c.stun[l] > 0);
-      ch.classList.toggle("armed", c.set[l]);
     }
     h.bal.style.width = `${Math.round(clamp(c.bal, 0, 1) * 100)}%`;
     h.bal.style.background = c.bal > 0.5 ? "var(--good)" : c.bal > 0.25 ? "var(--accent)" : "var(--coral)";
-    const rdy = ready(c);
-    txt(h.spring, rdy ? "Jump ready: all press at once" : "Jump: grip with all four first");
-    h.spring.classList.toggle("on", rdy);
-    const stuck = Math.max(c.at.lf.y, c.at.rf.y) <= BAND.y0 + 0.01 && top > BAND.y0;
-    const tip = c.crouch ? "Swipe up and let go!" : stuck ? "Zinc guard: jump it together!" : "";
+    txt(h.coins, `${cl.got.size}`);
+    const zinc = Math.min(c.at.lf.y, c.at.rf.y) <= BAND.y0 + 0.01 && Math.max(c.at.lf.y, c.at.rf.y) > BAND.y0 - 0.5;
+    const near = (rs: typeof ANTS) => rs.some((a) => top > a.y0 - 0.7 && top < a.y1);
+    const tip = zinc ? "Zinc! Step right over it" : mossy(mid(c.at), top + 0.1) ? "Moss! Use a notch, or go round" : near(ANTS) ? "Ants! Weave, or go round" : top < 2.2 && !finish ? "Drag sideways: go round" : top < 3 ? "Grab the coins!" : "";
     txt(h.tip, tip);
     h.tip.style.display = tip ? "" : "none";
   };
 
   // --- the frame ---
+  let smoke = 0;
   let calls = 0;
   let secs = -1;
   st.renderer.info.autoReset = false; // count the whole frame (every view and pass)
@@ -576,23 +519,35 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     st.hour(finish ? roundHour(Math.min(1, el / ROUND), 9) : 10); // a morning climb; the crown is reached by moonlight
     lamps(st.dark());
     fill.intensity = st.dark() * 0.8;
-    climbs.forEach((cl, i) => (torches[i].position.set(TX[i] + 1.1, cl.y + 1.3, 2.6), (torches[i].intensity = i < roles.climbers ? st.dark() * 11 : 0)));
+    climbs.forEach((cl, i) => (onTrunk(i, cl.x + 0.12, cl.y + 1.3, 2.4, torches[i].position), (torches[i].intensity = i < roles.climbers ? st.dark() * 11 : 0)));
+    place.update(dt, t, st.dark());
+    intro = Math.max(0, intro - Math.min(dt, 0.1) / 2.4);
+    if ((smoke -= dt) < 0) {
+      smoke = 0.22;
+      const g = place.grills[Math.floor(Math.random() * place.grills.length)];
+      haze.burst(v3.set(...g), new THREE.Color(0.75, 0.73, 0.7), { n: 1, speed: 0.15, up: 0.9, life: 2.4 });
+    }
     for (const cl of climbs) {
-      if (cl.i >= roles.climbers) continue;
+      if (cl.i >= roles.climbers) {
+        palms[cl.i].update(dt, t, 0, 0); // nobody on it: only the wind
+        continue;
+      }
       if (!over) handle(cl, step(cl.c, dt));
-      if (cl.reset > 0 && (cl.reset -= dt) <= 0) Object.assign(cl, { c: climber(0), drag: {}, stale: new Set(cl.down), slide: 1.4 }); // lobby: down for another go
+      if (cl.reset > 0 && (cl.reset -= dt) <= 0) Object.assign(cl, { c: climber(0), drag: {}, stale: new Set(cl.down), slide: 1.4, got: new Set<number>() }); // lobby: down for another go
       draw(cl, dt, t);
       aim(cl, dt);
       drawHud(cl);
       if (views[cl.i]) seeThrough([cl.hud.el, views.length > 1 ? null : clock], views[cl.i], [cl.fig.root.position], 2.3, cl.i, views.length);
     }
     crawl(t);
+    shine(t);
     for (const id of roles.team.keys()) {
       const p = room.players.get(id);
       if (p && now - (told.get(id) ?? 0) > 3000) tell(p); // again and again: a reloaded phone gets its limbs back
     }
     dust.update(dt);
     fx.update(dt);
+    haze.update(dt);
   });
 
   if (import.meta.env.DEV) {
@@ -601,33 +556,36 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     (window as unknown as { __lcg?: object }).__lcg = {
       climbers: () =>
         climbs.slice(0, roles.climbers).map((cl) => ({
-          at: copy(cl.c.at), free: LIMBS.filter((l) => cl.c.free[l] !== undefined), bal: cl.c.bal, crouch: !!cl.c.crouch, busy: cl.c.busy,
-          set: { ...cl.c.set }, stun: { ...cl.c.stun }, height: height(cl.c.at), pelvis: pelvis(cl.c.at), ready: ready(cl.c),
+          at: copy(cl.c.at), free: LIMBS.filter((l) => cl.c.free[l] !== undefined), bal: cl.c.bal, busy: cl.c.busy,
+          coins: cl.got.size, stun: { ...cl.c.stun }, height: height(cl.c.at), pelvis: pelvis(cl.c.at),
         })),
       roles: () => ({ climbers: roles.climbers, team: Object.fromEntries(roles.team), limbs: Object.fromEntries(roles.limbs) }),
       views: () => views.length,
       place: (i: number, ring: number) => {
-        Object.assign(climbs[i], { c: climber(ring), drag: {}, stale: new Set(climbs[i].down), slide: 0, y: pelvis(climber(ring).at) });
+        Object.assign(climbs[i], { c: climber(ring), drag: {}, stale: new Set(climbs[i].down), slide: 0, y: pelvis(climber(ring).at), x: 0 });
       },
       pose: (i: number, at: Pose) => {
         const cl = climbs[i];
-        Object.assign(cl.c, { at: copy(at), free: {}, crouch: null, busy: 0, bal: 1 });
+        Object.assign(cl.c, { at: copy(at), free: {}, busy: 0, bal: 1, stun: climber().stun });
         cl.y = pelvis(at);
+        cl.x = mid(at);
       },
-      arm: (i: number) => LIMBS.forEach((l) => (climbs[i].c.set[l] = true)),
+      /** Where the round's coins hang, in trunk space. */
+      coins: () => loot.map((p) => ({ ...p })),
       warp: (sec: number) => (t0 -= sec * 1000),
       left: () => Math.max(0, ROUND - (performance.now() - t0) / 1000),
       events: () => log.map((e) => ({ ...e })),
       calls: () => calls,
       sfx: () => [...sfx.log],
-      dressed: () => dressed,
+      /** Where climber i is: round the trunk (radians, as drawn), the camera's angle, and how far the crown stands off the foot, m. */
+      round: (i: number) => ({ side: mid(climbs[i].c.at) / R0, cam: camX[i] + climbs[i].look, over: palms[i].over() }),
     };
   }
 
   return () => {
-    gone = true;
     dust.dispose();
     fx.dispose();
+    haze.dispose();
     st.dispose();
     clock.remove();
     for (const cl of climbs) cl.hud.el.remove();

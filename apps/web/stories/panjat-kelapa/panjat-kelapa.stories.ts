@@ -19,17 +19,17 @@ type Story = StoryObj<SceneOptions>;
 
 type At = Record<string, { x: number; y: number }>;
 type Hooks = {
-  climbers(): { at: At; free: string[]; bal: number; crouch: boolean; busy: number; set: Record<string, boolean>; stun: Record<string, number>; height: number; pelvis: number; ready: boolean }[];
+  climbers(): { at: At; free: string[]; bal: number; busy: number; coins: number; stun: Record<string, number>; height: number; pelvis: number }[];
   roles(): { climbers: number; team: Record<string, number>; limbs: Record<string, string[]> };
   views(): number;
   place(i: number, ring: number): void;
   pose(i: number, at: At): void;
-  arm(i: number): void;
+  coins(): { x: number; y: number }[];
   warp(sec: number): void;
   events(): { i: number; e: string; l?: string; h?: number }[];
   calls(): number;
   sfx(): string[];
-  dressed(): boolean;
+  round(i: number): { side: number; cam: number; over: number };
 };
 const lcg = () => (window as unknown as { __lcg: Hooks }).__lcg;
 const SLOW = 15000;
@@ -45,26 +45,25 @@ const until = async (check: () => void, { timeout }: { timeout: number }) => {
     await new Promise((r) => requestAnimationFrame(r));
   }
 };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const limbsOf = (p: Pad) => [...p.el.querySelectorAll<HTMLElement>(".limb")].map((b) => b.dataset.limbs);
 const note = (p: Pad) => p.el.querySelector(".pad-note")?.textContent;
 const me = () => lcg().climbers()[0];
 const since = (mark: number) => lcg().events().slice(mark).map((e) => e.e);
 /** One move through the phone: press the pad, drag it (x, y in -1..1 of a full drag, y down), lift. */
 const move = (p: Pad, limb: string, x: number, y: number) => (p.limb(limb, x * DRAG, y * DRAG), p.letgo(limb));
-/** Hands hugging the zinc guard, feet on its bottom edge: only a jump of 1.28 m or more gets the feet over it. */
-const STALL: At = { lh: { x: -0.1, y: 7.95 }, rh: { x: 0.1, y: 7.95 }, lf: { x: -0.15, y: 6.3 }, rf: { x: 0.15, y: 6.3 } };
+/** A pose with the pelvis at height y and the body at x round the trunk. */
+const pose = (x: number, y: number): At => ({ lh: { x: x - 0.2, y: y + 1.25 }, rh: { x: x + 0.2, y: y + 1.25 }, lf: { x: x - 0.15, y: y - 0.7 }, rf: { x: x + 0.15, y: y - 0.7 } });
 
-/** Draw calls a frame may take in a race (two views, every pass counted), at lite quality: measured 211-271 (8 players, 2026-12-19). */
-const DRAW_BUDGET = 320;
+/** Draw calls a frame may take in a race (two views, every pass counted), at lite quality: measured 291-334 (8 players, the full kampong, 2026-12-23). */
+const DRAW_BUDGET = 380;
 
 /** A round with four phones, one limb each, no script: drag the pads (also what `e2e/previews.mjs` films). */
 export const Round: Story = {};
 
 /**
  * One long climb, four phones, one limb each, everything through the real pads: a cycle up, two hands off (a fall),
- * a phone that drops and comes back (its limb goes to a teammate and back), the moss, the ants, a sloppy jump at the
- * zinc guard (back to the 6 m ring), a synced one over it, a jump before every limb grips (it fizzles), and the top.
+ * a phone that drops and comes back (its limb goes to a teammate and back), once round the trunk, the bend, the moss,
+ * the ants, the zinc guard, a coin, and the top.
  */
 export const Playthrough: Story = {
   play: async ({ canvasElement, step }) => {
@@ -110,10 +109,35 @@ export const Playthrough: Story = {
       await until(() => expect(pads.map(limbsOf)).toEqual([["lh"], ["rh"], ["lf"], ["rf"]]), { timeout: SLOW });
     });
 
-    await step("moss: a hand off the carved notches slips back", async () => {
-      lcg().place(0, 1); // the 3 m ring: hands on the notch at 4.6
+    await step("sideways drags, one limb after the other, take the climber round the trunk, and the camera with it", async () => {
+      await until(() => expect(me().busy).toBe(0), { timeout: SLOW }); // the fall has to finish first
+      for (let n = 0; n < 4; n++) for (const [p, l] of [[b, "rh"], [d, "rf"], [a, "lh"], [c, "lf"]] as const) move(p, l, 1, 0);
+      const { side } = lcg().round(0);
+      expect(side).toBeGreaterThan(Math.PI); // past the back already
+      expect(me().height).toBeCloseTo(1.95, 1); // level all the way
+      await until(() => expect(Math.abs(lcg().round(0).cam - side)).toBeLessThan(0.2), { timeout: SLOW });
+    });
+
+    await step("the higher the climber, the further the palm bends", async () => {
+      lcg().pose(0, pose(0, 0.7));
+      await until(() => expect(lcg().round(0).over).toBeLessThan(2.4), { timeout: SLOW }); // its own lean, and the wind
+      lcg().pose(0, pose(0, 9.8));
+      await until(() => expect(lcg().round(0).over).toBeGreaterThan(3.8), { timeout: SLOW });
+    });
+
+    await step("moss: the dry side of the trunk holds anywhere", async () => {
+      const x = 0.8;
+      lcg().pose(0, pose(x, 2.75)); // hands at 4
       const mark = lcg().events().length;
-      move(a, "lh", 0, -(4.85 - me().at.lh.y) / 1.2);
+      move(a, "lh", 0, -0.22 / 1.2); // 4.22 m: moss in front, bark here
+      expect(since(mark)).toContain("grip");
+      expect(since(mark)).not.toContain("slip");
+    });
+
+    await step("moss: a hand off the carved notches slips back", async () => {
+      lcg().pose(0, pose(0, 2.75)); // hands on the notch at 4
+      const mark = lcg().events().length;
+      move(a, "lh", 0, -(4.22 - me().at.lh.y) / 1.2);
       expect(since(mark)).toContain("slip");
       expect(note(a)).toBe("Slipped!");
       expect(me().bal).toBeCloseTo(0.85, 2);
@@ -131,57 +155,37 @@ export const Playthrough: Story = {
       a.letgo("lh"); // ...until the thumb lifts
     });
 
-    await step("a sloppy jump at the zinc guard: presses too far apart, and the climber slides to the 6 m ring", async () => {
-      lcg().pose(0, STALL);
-      lcg().arm(0);
+    await step("the zinc guard: feet slip off it, and step right over it", async () => {
+      lcg().pose(0, pose(0, 7.1)); // feet at 6.4, just under it
       const mark = lcg().events().length;
-      for (const [p, l] of [[a, "lh"], [b, "rh"], [c, "lf"], [d, "rf"]] as const) {
-        p.limb(l, 0, 0);
-        await sleep(130);
-      }
-      await until(() => expect(since(mark)).toContain("fall"), { timeout: SLOW });
-      for (const [p, l] of [[a, "lh"], [b, "rh"], [c, "lf"], [d, "rf"]] as const) p.letgo(l);
-      expect(me().height).toBeCloseTo(7.95, 2);
-      expect(me().pelvis).toBeLessThan(6.85);
+      move(c, "lf", 0, -0.25 / 1.2);
+      expect(since(mark)).toContain("slip");
+      move(c, "lf", 0, -0.5 / 1.2);
+      expect(since(mark)).toContain("grip");
+      expect(me().at.lf.y).toBeGreaterThanOrEqual(6.85);
     });
 
-    await step("a synced jump: all four press together, swipe up, let go: over the guard", async () => {
-      lcg().pose(0, STALL);
-      lcg().arm(0);
-      const mark = lcg().events().length;
-      const all = [[a, "lh"], [b, "rh"], [c, "lf"], [d, "rf"]] as const;
-      for (const [p, l] of all) p.limb(l, 0, 0);
-      expect(me().crouch).toBe(true);
-      expect(note(a)).toBe("Swipe up, let go!");
-      for (const [p, l] of all) p.limb(l, 0, -DRAG);
-      for (const [p, l] of all) p.letgo(l);
-      expect(since(mark)).toContain("jump");
-      expect(Math.min(me().at.lf.y, me().at.rf.y)).toBeGreaterThanOrEqual(7.7);
-      expect(me().ready).toBe(false); // every limb must grip once before the next jump
-    });
-
-    await step("jumping again before every limb has gripped fizzles", async () => {
-      await until(() => expect(me().busy).toBe(0), { timeout: SLOW });
-      const mark = lcg().events().length;
-      const bal = me().bal;
-      const all = [[a, "lh"], [b, "rh"], [c, "lf"], [d, "rf"]] as const;
-      for (const [p, l] of all) p.limb(l, 0, 0);
-      expect(since(mark)).toContain("fizzle");
-      expect(note(c)).toBe("Grip first!");
-      expect(me().bal).toBeLessThan(bal);
-      for (const [p, l] of all) p.letgo(l);
-      expect(me().free).toEqual([]);
+    await step("a coin: the limb that grabs on it takes it, once", async () => {
+      const had = me().coins;
+      const n = lcg().coins().findIndex((p) => p.y > 5 && p.y < 6.2);
+      const p = lcg().coins()[n];
+      lcg().pose(0, pose(p.x + 0.2, p.y - 1.75)); // the left hand half a metre under it
+      move(a, "lh", 0, -0.5 / 1.2);
+      expect(me().coins).toBe(had + 1);
+      expect(note(a)).toBe("+1 coin!");
+      move(a, "lh", 0, 0);
+      expect(me().coins).toBe(had + 1);
     });
 
     await step("the top: a hand on the coconuts ends the round, everyone wins", async () => {
       lcg().pose(0, { lh: { x: 0.1, y: 11.2 }, rh: { x: 0.25, y: 11.2 }, lf: { x: -0.15, y: 9.6 }, rf: { x: 0.15, y: 9.6 } });
       move(b, "rh", 0, -0.375);
       await until(() => expect(sceneOf(canvasElement).results).toBeDefined(), { timeout: SLOW });
-      expect(sceneOf(canvasElement).title).toMatch(/^Top in \d+:\d\d!$/);
+      expect(sceneOf(canvasElement).title).toMatch(/^Top in \d+:\d\d with \d+ coins?!$/);
       const r = sceneOf(canvasElement).results!;
       expect(r).toHaveLength(4);
       expect(r.every((x) => x.winner)).toBe(true);
-      expect(lcg().sfx()).toEqual(expect.arrayContaining(["whistle", "thud", "fall", "whoosh", "fanfare"]));
+      expect(lcg().sfx()).toEqual(expect.arrayContaining(["whistle", "thud", "fall", "ding", "fanfare"]));
     });
   },
 };
@@ -190,7 +194,7 @@ export const Playthrough: Story = {
 export const Pads: Story = {
   play: async ({ canvasElement, step }) => {
     const cases: [number, string[][]][] = [
-      [1, [["lh", "lh lf", "lf", "rh", "rh rf", "rf"]]],
+      [1, [["lh", "lf", "rh", "rf"]]],
       [3, [["lh"], ["rh"], ["lf", "rf"]]],
       [5, [["lh"], ["lh", "rh"], ["rh"], ["lf", "rf"], ["lf", "rf"]]],
       [9, [["lh"], ["lh"], ["rh"], ["rh"], ["lf"], ["lf"], ["rf"], ["rf"], []]],
@@ -212,48 +216,45 @@ export const Race: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(lcg()).toBeDefined(), { timeout: SLOW });
     await until(() => expect(lcg().views()).toBe(2), { timeout: SLOW });
-    await until(() => expect(lcg().dressed()).toBe(true), { timeout: SLOW });
     for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r)); // a few whole frames with everything in
     if (quality.lite) expect(lcg().calls()).toBeLessThanOrEqual(DRAW_BUDGET);
-    lcg().place(1, 1); // Kuning is a ring higher when the clock runs out
+    const p = lcg().coins().find((c) => c.y > 5 && c.y < 6.2)!;
+    lcg().pose(1, pose(p.x + 0.2, p.y - 1.75));
+    move(sceneOf(canvasElement).pads[1], "lh", 0, -0.5 / 1.2); // Kuning has a coin...
+    lcg().pose(0, pose(0, 9)); // ...and Biru is higher when the clock runs out: the coin wins
     lcg().warp(400);
     await until(() => expect(sceneOf(canvasElement).results).toBeDefined(), { timeout: SLOW });
-    expect(sceneOf(canvasElement).title).toMatch(/^Kuning wins! \d+\.\d m to \d+\.\d m$/);
+    expect(sceneOf(canvasElement).title).toBe("Kuning wins, 1–0 on points!");
   },
 };
 
-/** Two players racing: each drives a whole climber, four pads and two "both" seams. */
+/** Two players racing: each drives a whole climber on four pads. */
 export const RaceDuo: Story = {
   args: { players: 2, mode: "race" },
   play: async ({ canvasElement }) => {
     const { pads } = sceneOf(canvasElement);
     await waitFor(() => expect(lcg()).toBeDefined(), { timeout: SLOW });
-    const all = ["lh", "lh lf", "lf", "rh", "rh rf", "rf"];
+    const all = ["lh", "lf", "rh", "rf"];
     await until(() => expect(pads.map(limbsOf)).toEqual([all, all]), { timeout: SLOW });
     expect(lcg().roles().climbers).toBe(2);
     expect(lcg().views()).toBe(2);
   },
 };
 
-/** One player, all four limbs: two thumbs on the "both" seams jump the zinc guard. */
+/** One player, all four limbs on one phone: a hand and a foot at once with two thumbs. */
 export const Solo: Story = {
   args: { players: 1 },
   play: async ({ canvasElement }) => {
     const [a] = sceneOf(canvasElement).pads;
     await waitFor(() => expect(lcg()).toBeDefined(), { timeout: SLOW });
-    await until(() => expect(limbsOf(a)).toHaveLength(6), { timeout: SLOW });
-    lcg().pose(0, STALL);
-    lcg().arm(0);
-    const mark = lcg().events().length;
-    a.limb("lh lf", 0, 0);
-    a.limb("rh rf", 0, 0);
-    expect(me().crouch).toBe(true);
-    a.limb("lh lf", 0, -DRAG);
-    a.limb("rh rf", 0, -DRAG);
-    a.letgo("lh lf");
-    a.letgo("rh rf");
-    expect(since(mark)).toContain("jump");
-    expect(Math.min(me().at.lf.y, me().at.rf.y)).toBeGreaterThanOrEqual(7.7);
+    await until(() => expect(limbsOf(a)).toHaveLength(4), { timeout: SLOW });
+    a.limb("lh", 0, -0.4 * DRAG);
+    a.limb("rf", 0, -0.4 * DRAG);
+    expect(me().free).toEqual(["lh", "rf"]);
+    a.letgo("lh");
+    a.letgo("rf");
+    expect(me().at.lh.y).toBeCloseTo(2.25, 1); // as far as an arm goes with both feet on the ground
+    expect(me().at.rf.y).toBeCloseTo(0.48, 1);
   },
 };
 

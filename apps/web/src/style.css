@@ -1094,7 +1094,7 @@ header .ready {
   }
 }
 
-/* Panjat Kelapa: a pad per limb (hands yellow, feet coral, the "both" seam lilac), see panjat-kelapa.ts */
+/* Panjat Kelapa: a pad per limb (hands yellow, feet coral), see panjat-kelapa.ts */
 .limb {
   width: min(200px, 52vh);
   height: min(200px, 52vh);
@@ -1117,20 +1117,9 @@ header .ready {
   box-shadow: 0 8px 0 var(--coral-edge), 0 14px 20px #0004;
 }
 .limb.small {
-  width: min(190px, 44vh);
-  height: 27vh;
+  width: min(200px, 46vh);
+  height: 33vh;
   border-radius: 20px;
-}
-.limb.seam {
-  width: min(190px, 44vh);
-  height: 11vh;
-  border-radius: 999px;
-  background: var(--sheen), var(--lilac);
-  box-shadow: 0 5px 0 var(--lilac-edge);
-  font-size: 0.9rem;
-}
-.zone:has(.seam) {
-  gap: 0.4rem;
 }
 .limb.down {
   transform: translateY(6px);
@@ -1141,7 +1130,7 @@ header .ready {
   animation: pad-flash 0.45s ease-out;
 }
 
-/* Panjat Kelapa: one panel per climber (height, who drives which limb, balance, the jump) */
+/* Panjat Kelapa: one panel per climber (height, who drives which limb, balance, coins) */
 .hud.climb {
   min-width: 230px;
   max-width: 280px;
@@ -1218,10 +1207,6 @@ header .ready {
   font-weight: 800;
   white-space: nowrap;
   text-overflow: ellipsis;
-  opacity: 0.65;
-}
-.hud.climb .chips span.armed {
-  opacity: 1;
 }
 .hud.climb .chips span.on {
   background: var(--c);
@@ -1248,9 +1233,21 @@ header .ready {
 .hud.climb small {
   margin: 0;
 }
-.hud.climb .spring.on {
-  color: var(--good);
-  font-weight: 900;
+.hud.climb .coins {
+  position: absolute;
+  top: 0.8rem;
+  right: 1rem;
+  color: var(--accent-text);
+}
+.hud.climb .coins::before {
+  content: "";
+  display: inline-block;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: #ffc21a;
+  box-shadow: inset 0 0 0 2px #d98f0c;
 }
 .hud.climb .tip {
   color: var(--accent-text);

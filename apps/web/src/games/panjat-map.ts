@@ -1,11 +1,12 @@
 /**
  * Panjat Kelapa rules and the tree as data (no three.js, no imports, so `e2e/panjat-map.mjs` runs it in plain Node).
- * Trunk space: x across the face the camera sees (m, 0 = middle, + = screen right), y up the trunk (m, 0 = ground).
+ * Trunk space: x round the trunk (m, 0 = the side the climb starts on, + = to the climber's right; it goes on counting past a whole
+ * turn, `GIRTH`), y up the trunk (m, 0 = ground). Limbs reach round the body's own middle (`mid`), so dragging them sideways, one
+ * after the other, takes the climber round the tree. The trunk itself is curved and bends (`trunk`); trunk space bends with it.
  * A climber is four anchors, where each limb holds. Pressing a limb's pad frees it: it holds nothing until the pad is
  * let go, then it grabs where the drag put it, or snaps back to its old hold if that spot gives no grip. The pelvis
  * follows the anchors, so the body only moves when a limb grabs. Two or more free limbs drain the balance; at zero the
- * climber slides down to a rope ring. All four pressed together (within CROUCH s) is a crouch: everyone swipes up and
- * lets go, and the climber jumps, higher the tighter the presses were.
+ * climber slides down to a rope ring. Coins hang on the bark, somewhere new every round (`coins`): a limb that grabs there takes one.
  */
 export type Limb = "lh" | "rh" | "lf" | "rf";
 export const LIMBS: readonly Limb[] = ["lh", "rh", "lf", "rf"];
@@ -31,56 +32,65 @@ export const RINGS = [0, 3, 6, 9]; // rope rings: a fall ends on one
 export const ROUND = 180; // seconds
 /** Rest offsets: how far above (hands) or below (feet) the pelvis a relaxed limb holds. */
 export const OFF: Record<Limb, number> = { lh: 1.25, rh: 1.25, lf: -0.7, rf: -0.7 };
-export const X = 0.35; // half the width of the face a limb can reach
+export const R0 = 0.3; // x / R0 = the angle round the trunk
+export const GIRTH = 2 * Math.PI * R0; // once round
+export const X = 0.42; // how far to its own side of the body's middle a limb can reach...
+export const CROSS = 0.25; // ...and past the middle, to the other side
 /** How far a full drag (a unit stick) moves a limb: across, and up. */
-export const DRAG_X = 0.35;
+export const DRAG_X = 0.5;
 export const DRAG_Y = 1.2;
 export const SNAP = 0.12; // a grab this close (in height) to a hold takes the hold
 export const SLIP = 0.15; // balance lost when a limb snaps back from no grip
 export const STING = 0.2; // ... from an ant nest, and that limb cannot let go again for STUN s
 export const STUN = 1.2;
-export const CROUCH = 0.3; // all four pressed within this many seconds = a crouch
-export const CROUCH_MAX = 1; // a crouch held longer than this falls
-export const JUMP_MAX = 1.6; // m, at perfect sync and full swipes
-export const MIN_LAND = 0.3; // a jump that cannot land at least this high falls
-export const FIZZLE = 0.3; // balance lost by a crouch before every limb has moved since the last jump
-export const JUMP_TIME = 0.5; // s in the air (the host draws the arc; no input meanwhile)
-export const MOVED = 0.1; // a grab this far from the old hold counts as a move (re-arms the jump)
 
-/** Weaver-ant (kerengga) nests: a limb put here is stung. Half the face each, alternating sides: a slalom.
+/** Weaver-ant (kerengga) nests: a limb put here is stung. In pairs, one half after the other: from the front, a slalom. Each pair leaves
+ *  one side of the trunk free, for climbers who go round. x0..x1 is an arc (it may pass the back; see `inArc`).
  *  The first 3 m (to the first rope ring) are clean bark: a warm-up for the pads before anything bites. */
 export const WARMUP = 3;
 export const ANTS: Rect[] = [
-  { x0: 0, x1: X, y0: 8.0, y1: 8.5 },
-  { x0: -X, x1: 0, y0: 8.55, y1: 8.9 },
-  { x0: 0, x1: X, y0: 10.4, y1: 10.8 },
-  { x0: -X, x1: 0, y0: 10.9, y1: 11.3 },
+  { x0: 0, x1: 0.6, y0: 8.0, y1: 8.3 },
+  { x0: -0.6, x1: 0, y0: 8.4, y1: 8.7 },
+  { x0: 0, x1: 0.9, y0: 10.4, y1: 10.7 },
+  { x0: -0.35, x1: 0, y0: 10.8, y1: 11.1 },
 ];
-/** Wet moss: it holds only on the notches carved through it (RUNGS, ±RUNG). */
-export const MOSS = [
-  { y0: 3.4, y1: 5.4 },
-  { y0: 9.4, y1: 10.3 },
+/** Wet moss: it holds only on the notches carved through it (RUNGS, ±RUNG). It leaves a dry strip of bark, half a metre wide, that
+ *  holds everywhere: on the climber's right in the lower band, a little further round in the upper one. */
+export const MOSS: Rect[] = [
+  { x0: 1.05, x1: 0.55 + GIRTH, y0: 3.6, y1: 4.4 },
+  { x0: 1.4, x1: 0.9 + GIRTH, y0: 9.4, y1: 10.2 },
 ];
-export const RUNGS = [3.6, 4.1, 4.6, 5.1, 9.6, 10.1];
+export const RUNGS = [4, 9.8];
 export const RUNG = 0.05;
-/** The zinc rat guard (a real kampong trick against rats): feet slide off it, hands can hug it. Feet cannot reach past it, so the team has to jump. */
-export const BAND = { y0: 6.3, y1: 7.7 };
+/** The zinc rat guard (a real kampong trick against rats): feet slide off it, hands can hug it. It is short: feet step right over it. */
+export const BAND = { y0: 6.45, y1: 6.85 };
 
 export type Surface = "grip" | "slip" | "sting";
 const EPS = 1e-9;
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/** x is on the arc x0..x1 (x0 <= x1), whichever turn it was counted on. */
+export const inArc = (x: number, x0: number, x1: number) => {
+  const d = (((x - x0 + EPS) % GIRTH) + GIRTH) % GIRTH;
+  return d <= x1 - x0 + 2 * EPS;
+};
+/** Inside a moss band (its edges hold; EPS: a height summed from steps can land a hair inside a band). */
+export const mossy = (x: number, y: number) => MOSS.some((m) => y > m.y0 + EPS && y < m.y1 - EPS && inArc(x, m.x0, m.x1));
+
 /** What a limb finds at (x, y): a hold, nothing to hold (it snaps back), or ants. */
 export function surface(l: Limb, x: number, y: number): Surface {
-  if (ANTS.some((a) => x >= a.x0 - EPS && x <= a.x1 + EPS && y >= a.y0 - EPS && y <= a.y1 + EPS)) return "sting";
-  // edges hold (EPS: a height summed from steps can land a hair inside a band)
-  if (MOSS.some((m) => y > m.y0 + EPS && y < m.y1 - EPS) && !RUNGS.some((r) => Math.abs(y - r) <= RUNG + EPS)) return "slip";
+  if (ANTS.some((a) => inArc(x, a.x0, a.x1) && y >= a.y0 - EPS && y <= a.y1 + EPS)) return "sting";
+  if (mossy(x, y) && !RUNGS.some((r) => Math.abs(y - r) <= RUNG + EPS)) return "slip";
   if (!isHand(l) && y > BAND.y0 + EPS && y < BAND.y1 - EPS) return "slip";
   return "grip";
 }
 
 /** The pelvis height: the mean of the anchors less their rest offsets. */
 export const pelvis = (at: Pose) => LIMBS.reduce((s, l) => s + at[l].y - OFF[l], 0) / 4;
+/** Where round the trunk the body is: the mean of the anchors. */
+export const mid = (at: Pose) => LIMBS.reduce((s, l) => s + at[l].x, 0) / 4;
+/** How far across limb `l` may hold, for a body whose middle is at `m`. */
+const across = (l: Limb, m: number): [number, number] => (isLeft(l) ? [m - X, m + CROSS] : [m - CROSS, m + X]);
 /** How high the climber is: the higher hand (the HUD and the results show this). */
 export const height = (at: Pose) => Math.max(at.lh.y, at.rh.y);
 
@@ -88,7 +98,7 @@ export const height = (at: Pose) => Math.max(at.lh.y, at.rh.y);
 export function reach(at: Pose, l: Limb): Rect {
   const p = pelvis(at);
   const [y0, y1] = isHand(l) ? [p + 0.4, Math.min(TREE, p + 1.55)] : [Math.max(0, p - 0.85), Math.max(0, p - 0.15)];
-  const [x0, x1] = isLeft(l) ? [-X, 0.25] : [-0.25, X];
+  const [x0, x1] = across(l, mid(at));
   return { x0, x1, y0, y1 };
 }
 
@@ -108,33 +118,30 @@ export interface Climber {
   free: Partial<Record<Limb, number>>;
   /** Seconds before a stung limb can let go again. */
   stun: Record<Limb, number>;
-  /** Has grabbed somewhere new since the last jump. All four = a crouch is allowed. */
-  set: Record<Limb, boolean>;
   /** 1 steady .. 0 falls. */
   bal: number;
-  crouch: null | { age: number; spread: number; up: Partial<Record<Limb, number>> };
-  /** Seconds of a jump or a fall still playing: no input, no drain. */
+  /** Seconds of a fall still playing: no input, no drain. */
   busy: number;
 }
 export type Ev = {
-  e: "grip" | "slip" | "sting" | "crouch" | "fizzle" | "abort" | "jump" | "fall" | "ring" | "top";
+  e: "grip" | "slip" | "sting" | "fall" | "ring" | "top";
   l?: Limb;
   h?: number;
 };
 
 const each = <T>(v: T): Record<Limb, T> => ({ lh: v, rh: v, lf: v, rf: v });
 
-/** The pose after sliding down to a rope ring: feet on the ring, hands as high as is relaxed where both hold (away from ants). */
-export function regrip(ring: number): Pose {
+/** The pose after sliding down to a rope ring, on the side `m` of the trunk: feet on the ring, hands as high as is relaxed where both hold (away from ants). */
+export function regrip(ring: number, m = 0): Pose {
   for (let k = 0; k <= 105; k++) {
     const y = ring + 1.95 - k / 100; // ring + 1.95: hands at rest above feet on the ring
-    const lx = [-0.2, -0.1, 0.1, 0.2].find((x) => surface("lh", x, y) === "grip");
-    const rx = [0.2, 0.1, -0.1, -0.2].find((x) => surface("rh", x, y) === "grip");
-    if (lx !== undefined && rx !== undefined) return { lh: { x: lx, y }, rh: { x: rx, y }, lf: { x: -0.15, y: ring }, rf: { x: 0.15, y: ring } };
+    const lx = [-0.2, -0.1, 0.1, 0.2].find((x) => surface("lh", m + x, y) === "grip");
+    const rx = [0.2, 0.1, -0.1, -0.2].find((x) => surface("rh", m + x, y) === "grip");
+    if (lx !== undefined && rx !== undefined) return { lh: { x: m + lx, y }, rh: { x: m + rx, y }, lf: { x: m - 0.15, y: ring }, rf: { x: m + 0.15, y: ring } };
   }
   throw new Error(`no hold above the ring at ${ring} m`);
 }
-const POSES = RINGS.map(regrip);
+const POSES = RINGS.map((r) => regrip(r));
 const POSE_P = POSES.map(pelvis);
 
 /** The ring a fall from pelvis height p ends on (its index): the highest whose pose is below p (a fall never lifts you), else the ground. */
@@ -145,8 +152,8 @@ export const ringFor = (p: number) => {
 
 const copy = (at: Pose): Pose => ({ lh: { ...at.lh }, rh: { ...at.rh }, lf: { ...at.lf }, rf: { ...at.rf } });
 
-/** A fresh climber on a ring (its index; 0 = the ground), steady, a jump ready. */
-export const climber = (ring = 0): Climber => ({ at: copy(POSES[ring]), free: {}, stun: each(0), set: each(true), bal: 1, crouch: null, busy: 0 });
+/** A fresh climber on a ring (its index; 0 = the ground), steady. */
+export const climber = (ring = 0): Climber => ({ at: copy(POSES[ring]), free: {}, stun: each(0), bal: 1, busy: 0 });
 
 /** Balance change per second for these free limbs: steady recovers, one is fine, two depend on which, more fall fast. */
 export function drain(free: Limb[]): number {
@@ -161,13 +168,6 @@ export function drain(free: Limb[]): number {
   return free.length === 3 ? -3 : -6;
 }
 
-/** Jump height (m) from the press spread (s) and the mean upward swipe (0..1). 0 = no jump (too loose, or nobody pushed). */
-export function jumpHeight(spread: number, swipe: number): number {
-  if (spread > CROUCH + EPS || swipe < 0.15) return 0;
-  const sync = spread <= 0.1 ? 1 : 1 - 2 * (spread - 0.1);
-  return JUMP_MAX * sync * Math.min(1, swipe);
-}
-
 /** Where a free limb would grab for a drag (unit stick, y down): from its hold, clamped to its reach, snapped to a hold nearby. */
 export function target(c: Climber, l: Limb, d: Pt): Pt {
   const b = reach(c.at, l);
@@ -177,28 +177,12 @@ export function target(c: Climber, l: Limb, d: Pt): Pt {
   return { x, y: snap(l, x, y, SNAP, b.y0, b.y1) ?? y };
 }
 
-/** The highest h' <= h at which all four limbs, moved up h', hold (each may snap a little and shift up to 0.2 across). */
-export function land(at: Pose, h: number): { h: number; at: Pose } | null {
-  for (let k = Math.round(h * 100); k >= Math.round(MIN_LAND * 100); k--) {
-    const next = {} as Pose;
-    const ok = LIMBS.every((l) => {
-      const p = at[l];
-      for (const dx of [0, 0.1, -0.1, 0.2, -0.2]) {
-        const x = clamp(p.x + dx, isLeft(l) ? -X : -0.25, isLeft(l) ? 0.25 : X);
-        const y = snap(l, x, Math.min(TREE, p.y + k / 100), SNAP, -Infinity, TREE);
-        if (y !== null) return (next[l] = { x, y }), true;
-      }
-      return false;
-    });
-    if (ok) return { h: k / 100, at: next };
-  }
-  return null;
-}
-
 function fall(c: Climber, ev: Ev[]) {
   const p = pelvis(c.at);
-  const i = ringFor(p);
-  Object.assign(c, { at: copy(POSES[i]), free: {}, crouch: null, bal: 1, stun: each(0), set: each(true), busy: Math.min(2, 0.7 + 0.12 * Math.max(0, p - POSE_P[i])) });
+  let i = ringFor(p);
+  let at = regrip(RINGS[i], mid(c.at)); // straight down, on the side it was climbing...
+  while (i > 0 && pelvis(at) > p - 0.05) at = regrip(RINGS[--i], mid(c.at)); // ...where the hands may hold a little higher than in front: never lift it
+  Object.assign(c, { at, free: {}, bal: 1, stun: each(0), busy: Math.min(2, 0.7 + 0.12 * Math.max(0, p - pelvis(at))) });
   ev.push({ e: "fall", h: RINGS[i] });
 }
 
@@ -209,51 +193,24 @@ function after(c: Climber, was: number, ev: Ev[]) {
   if (height(c.at) >= TOP - EPS) ev.push({ e: "top" });
 }
 
-/** Everyone has let go of the crouch: jump, landing as high as the jump allows, or fall if it can't. */
-function launch(c: Climber, ev: Ev[]) {
-  const cr = c.crouch!;
-  c.crouch = null;
-  const swipe = LIMBS.reduce((s, l) => s + (cr.up[l] ?? 0), 0) / 4;
-  const h = jumpHeight(cr.spread, swipe);
-  const got = h > 0 ? land(c.at, h) : null;
-  if (!got) return fall(c, ev);
-  const was = ringFor(pelvis(c.at));
-  Object.assign(c, { at: got.at, set: each(false), bal: 1, busy: JUMP_TIME });
-  ev.push({ e: "jump", h: got.h });
-  after(c, was, ev);
-}
-
 /**
- * A limb's pad went down at time t (s). Returns the events, or null if the press does not count (busy, stung, held, crouching):
+ * A limb's pad went down at time t (s). Returns the events, or null if the press does not count (falling, stung, held):
  * the host then ignores that pad until it is let go.
  */
 export function press(c: Climber, l: Limb, t: number): Ev[] | null {
-  if (c.busy > 0 || c.crouch || c.free[l] !== undefined || c.stun[l] > 0) return null;
+  if (c.busy > 0 || c.free[l] !== undefined || c.stun[l] > 0) return null;
   c.free[l] = t;
-  const ts = LIMBS.map((k) => c.free[k]);
-  if (ts.some((v) => v === undefined)) return [];
-  const spread = Math.max(...(ts as number[])) - Math.min(...(ts as number[]));
-  if (spread > CROUCH + EPS) return []; // four free, no crouch: a fall in a moment
-  if (LIMBS.every((k) => c.set[k])) return (c.crouch = { age: 0, spread, up: {} }), [{ e: "crouch" }];
-  c.free = {}; // a jump before every limb has moved since the last one: they all snap back
-  c.bal -= FIZZLE;
-  return [{ e: "fizzle" }];
+  return [];
 }
 
 /**
  * A limb's pad came up with its final drag (unit stick, y down), or null to cancel (phone dropped, limb changed owner):
- * a cancelled limb keeps its old hold, and a cancelled crouch ends with no jump and no fall.
+ * a cancelled limb keeps its old hold.
  */
 export function release(c: Climber, l: Limb, d: Pt | null): Ev[] {
   if (c.free[l] === undefined) return [];
   delete c.free[l];
   const ev: Ev[] = [];
-  if (c.crouch) {
-    if (!d) return (c.crouch = null), (c.free = {}), [{ e: "abort" }];
-    c.crouch.up[l] = clamp(-d.y, 0, 1);
-    if (!Object.keys(c.free).length) launch(c, ev);
-    return ev;
-  }
   if (!d) return ev;
   const to = target(c, l, d);
   const s = surface(l, to.x, to.y);
@@ -261,7 +218,6 @@ export function release(c: Climber, l: Limb, d: Pt | null): Ev[] {
   else if (s === "sting") (c.bal -= STING), (c.stun[l] = STUN), ev.push({ e: "sting", l });
   else {
     const was = ringFor(pelvis(c.at));
-    if (Math.hypot(to.x - c.at[l].x, to.y - c.at[l].y) >= MOVED - EPS) c.set[l] = true;
     c.at[l] = to;
     ev.push({ e: "grip", l });
     after(c, was, ev);
@@ -269,23 +225,37 @@ export function release(c: Climber, l: Limb, d: Pt | null): Ev[] {
   return ev;
 }
 
-/** Time passes: balance drains or recovers, stings wear off, a crouch held too long or no balance left is a fall. */
+/** Time passes: balance drains or recovers, stings wear off, no balance left is a fall. */
 export function step(c: Climber, dt: number): Ev[] {
   const ev: Ev[] = [];
   if (c.busy > 0) return (c.busy = Math.max(0, c.busy - dt)), ev;
   for (const l of LIMBS) c.stun[l] = Math.max(0, c.stun[l] - dt);
-  if (c.crouch) {
-    if ((c.crouch.age += dt) > CROUCH_MAX) fall(c, ev);
-    return ev;
-  }
   if (c.bal <= 0) return fall(c, ev), ev;
   c.bal = Math.min(1, c.bal + drain(LIMBS.filter((l) => c.free[l] !== undefined)) * dt);
   if (c.bal <= 0) fall(c, ev);
   return ev;
 }
 
-/** A jump is allowed: every limb has grabbed somewhere new since the last one. */
-export const ready = (c: Climber) => LIMBS.every((l) => c.set[l]);
+// --- the coins ---
+export const COINS = 12; // a round
+export const TAKE = 0.24; // m: a limb that grabs this close to a coin takes it
+export const TOP_POINTS = 5; // what a hand on the coconuts is worth, in coins
+/** Where a round's coins hang: one every 70 cm or so, each some way round the trunk from the last, always on bark a hand can hold. `rnd` gives 0..1. */
+export function coins(rnd: () => number): Pt[] {
+  const out: Pt[] = [];
+  let x = 0;
+  while (out.length < COINS) {
+    x += (rnd() * 2 - 1) * 0.8;
+    const y = snap("lh", x, 2.6 + out.length * 0.72 + (rnd() - 0.5) * 0.3);
+    if (y !== null) out.push({ x, y });
+  }
+  return out;
+}
+/** A limb holding at `at` takes coin `p` (coins count x round the trunk: whichever turn). */
+export const takes = (at: Pt, p: Pt) => {
+  const dx = Math.abs(at.x - p.x) % GIRTH;
+  return Math.hypot(Math.min(dx, GIRTH - dx), at.y - p.y) <= TAKE;
+};
 
 export interface Seat {
   id: string;
@@ -317,4 +287,36 @@ export function assign(seats: Seat[], race: boolean): Roles {
     on.forEach((m, k) => limbs.set(m.id, split[k] ?? []));
   }
   return { climbers, team, limbs };
+}
+
+// --- the trunk's curve ---
+export interface V2 {
+  x: number;
+  z: number;
+}
+export const LEAN = 1.8; // m: how far the crown of an empty palm stands off its foot
+export const SAG = 3.8; // m: how far a climber at the very top pulls the crown further (`trunk`'s load is in these)
+export const JOINTS = 24; // the trunk is worked out at this many + 1 heights
+
+/** How steeply a load at height `a` bends the trunk at `y` (0..1.5: a beam held at its foot, 1 m of tip travel per m of load and height). */
+const flex = (y: number, a: number) => (1.5 * (y < a ? 2 * a * y - y * y : a * a)) / (TREE * TREE);
+/**
+ * The middle of the trunk from the ground up, `JOINTS` + 1 points [x, y, z] at equal steps along it. An empty palm leans out from its foot
+ * along `rest` (metres at the crown) and straightens up, as palms do; `load` (metres at the crown) bends it like a rod with a weight at height
+ * `at`, so the higher the climber the more it gives; `wind` pushes on the crown. It bends but never stretches.
+ */
+export function trunk(rest: V2, load: V2, at: number, wind: V2): [number, number, number][] {
+  const d = TREE / JOINTS;
+  const p: [number, number, number][] = [[0, 0, 0]];
+  for (let i = 0; i < JOINTS; i++) {
+    const y = (i + 0.5) * d;
+    const [r, f, w] = [(2 / TREE) * (1 - y / TREE), flex(y, clamp(at, 0, TREE)) / TREE, flex(y, TREE) / TREE];
+    let x = rest.x * r + load.x * f + wind.x * w;
+    let z = rest.z * r + load.z * f + wind.z * w;
+    const n = Math.hypot(x, z);
+    if (n > 0.8) (x *= 0.8 / n), (z *= 0.8 / n); // never past 53 degrees, whatever the spring does
+    const [px, py, pz] = p[i];
+    p.push([px + x * d, py + Math.sqrt(1 - x * x - z * z) * d, pz + z * d]);
+  }
+  return p;
 }

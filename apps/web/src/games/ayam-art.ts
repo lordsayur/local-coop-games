@@ -929,6 +929,17 @@ const roadMap = () => {
 /** Is (x, z) on open ground: off the road and clear of the walls? (Grass may grow round a post.) */
 const open = (x: number, z: number) => Math.abs(x) > ROAD + 0.35 && !BOXES.some((b) => Math.abs(x - b.x) < b.w / 2 + 0.12 && Math.abs(z - b.z) < b.d / 2 + 0.12);
 
+/** A clump of grass blades, for instancing with `GRASS`. */
+const tuft = () => {
+  const blade = (ry: number, lean: number, hgt: number) => {
+    const [w, l] = [0.045, lean * hgt];
+    const geo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-w, 0, 0, w, 0, 0, w * 0.7, hgt * 0.55, l * 0.35, -w, 0, 0, w * 0.7, hgt * 0.55, l * 0.35, -w * 0.7, hgt * 0.55, l * 0.35, -w * 0.7, hgt * 0.55, l * 0.35, w * 0.7, hgt * 0.55, l * 0.35, 0, hgt, l], 3));
+    geo.rotateY(ry);
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(new Array(27).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); // lit like the ground it grows from
+    return dye(geo, 0x6a9a3c, 0xb4d468);
+  };
+  return mergeGeometries([0, 1.05, 2.1, 3.14, 4.2, 5.25].map((a, i) => blade(a, 0.4 + (i % 3) * 0.2, 0.26 + (i % 2) * 0.1)));
+};
 const ground = (scene: THREE.Object3D) => {
   const turf = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD).rotateX(-Math.PI / 2), clay(0xffffff, { map: groundMap(), roughness: 0.95, sheen: 0, bump: 0.07 }));
   turf.receiveShadow = true;
@@ -940,14 +951,7 @@ const ground = (scene: THREE.Object3D) => {
   scene.add(turf, road);
 
   // grass in clumps, thicker along the fence and round the feet of things; a few flowers; dry leaves on the sand
-  const blade = (ry: number, lean: number, hgt: number) => {
-    const [w, l] = [0.045, lean * hgt];
-    const geo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([-w, 0, 0, w, 0, 0, w * 0.7, hgt * 0.55, l * 0.35, -w, 0, 0, w * 0.7, hgt * 0.55, l * 0.35, -w * 0.7, hgt * 0.55, l * 0.35, -w * 0.7, hgt * 0.55, l * 0.35, w * 0.7, hgt * 0.55, l * 0.35, 0, hgt, l], 3));
-    geo.rotateY(ry);
-    geo.setAttribute("normal", new THREE.Float32BufferAttribute(new Array(27).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); // lit like the ground it grows from
-    return dye(geo, 0x6a9a3c, 0xb4d468);
-  };
-  const clump = mergeGeometries([0, 1.05, 2.1, 3.14, 4.2, 5.25].map((a, i) => blade(a, 0.4 + (i % 3) * 0.2, 0.26 + (i % 2) * 0.1)));
+  const clump = tuft();
   const r = rng(7);
   const N = quality.lite ? 2600 : 4600;
   const tufts = new THREE.InstancedMesh(clump, GRASS, N);
@@ -1140,7 +1144,7 @@ export function washing(i: number): THREE.Group {
  * Every chicken in one draw per body part, not one per part per chicken. The models stay as invisible pivots the
  * game animates; call `update()` each frame after moving them, and it copies where each part is into the instances.
  */
-export function flock(scene: THREE.Scene, hens: Hen[]) {
+export function flock(scene: THREE.Object3D, hens: Hen[]) {
   const parts = hens.map((h) => {
     const a: THREE.Mesh[] = [];
     h.root.traverse((o) => o instanceof THREE.Mesh && a.push(o));
@@ -1346,119 +1350,9 @@ function build() {
   };
 }
 
-// ---------------------------------------------------------------- shared with other games
-
-// Panjat Kelapa's backdrop and Tambang Rush's boats and villages are built from these older, simpler pieces: keep their look.
-export const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0, r = 0.03) => {
-  const o = new THREE.Mesh(r > 0 ? new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.2, h / 2.2, d / 2.2)) : new THREE.BoxGeometry(w, h, d), m);
-  o.position.set(x, y + h / 2, z);
-  o.castShadow = o.receiveShadow = true;
-  return o;
-};
-export const planks = (rx: number, ry: number, base = ["#a97449", "#9c6a42", "#b07d51", "#946339"]) =>
-  paint(128, 64, (g) => {
-    for (let i = 0; i < 8; i++) {
-      g.fillStyle = base[i % base.length];
-      g.fillRect(i * 16, 0, 16, 64);
-      g.fillStyle = "#5b3a22";
-      g.fillRect(i * 16, 0, 2, 64);
-      g.fillStyle = "#0002";
-      g.fillRect(i * 16 + 7, (i * 23) % 50, 1, 9); // a grain mark
-    }
-  }, rx, ry);
-export const tiles = (rx: number, ry: number) =>
-  paint(64, 64, (g) => {
-    for (let i = 0; i < 4; i++) {
-      g.fillStyle = i % 2 ? "#c4623a" : "#cf6e43";
-      g.fillRect(0, i * 16, 64, 16);
-      g.fillStyle = "#7d3a22";
-      g.fillRect(0, i * 16 + 13, 64, 3);
-    }
-  }, rx, ry);
-
-const concrete = clay(0xdcd3c1, { roughness: 0.95, bump: 0.08 });
-const plinth = clay(0xa89f8e, { roughness: 0.95, bump: 0.08 });
-const trim = clay(0xfff3df, { roughness: 0.7 });
-const darkWood = clay(tone(0x6b4a30), { roughness: 0.8 });
-const zinc = clay(0x9fb4be, { roughness: 0.45, metalness: 0.3, sheen: 0, bump: 0.01 });
-
-/**
- * A Brunei kampong house: a concrete ground floor (painted, with a plinth, grilled windows and the door), a timber
- * upper floor that sticks out over a veranda with a rail, shutters, and a clay-tile gable roof. 8 m wide, 5 m deep,
- * front toward +z, standing on y = 0, origin in the middle of the footprint.
- */
-export function house(accent: number): THREE.Group {
-  const g = new THREE.Group();
-  const W = 8;
-  const D = 5;
-  const wood = clay(0xffffff, { map: planks(W / 1.4, 1.8), roughness: 0.8, bump: 0.05 });
-  const roofMat = clay(0xffffff, { map: tiles(W / 1.2, 2), roughness: 0.75, bump: 0.05, side: THREE.DoubleSide });
-  const paintMat = clay(tone(accent), { roughness: 0.8 });
-  g.add(box(W + 0.2, 0.4, D + 0.2, plinth, 0, 0, 0, 0.02));
-  g.add(box(W, 2.2, D, concrete, 0, 0.4, 0, 0.02)); // ground floor, to y 2.6
-  g.add(box(W + 0.3, 0.14, D + 0.3, trim, 0, 2.6, 0)); // the slab
-  g.add(box(W + 0.5, 2.5, 4.6, wood, 0, 2.74, -0.25, 0.04)); // upper floor, to 5.24, sticks out at the sides
-  // the veranda in front of the timber floor
-  g.add(box(W, 0.12, 1.3, darkWood, 0, 2.74, D / 2));
-  for (let i = 0; i <= 8; i++) g.add(box(0.07, 0.85, 0.07, trim, -W / 2 + (i * W) / 8, 2.86, D / 2 + 0.62, 0.01));
-  g.add(box(W, 0.07, 0.1, trim, 0, 3.7, D / 2 + 0.62, 0.01));
-  // ground-floor door, grilled windows
-  g.add(box(1.2, 2.0, 0.12, darkWood, 0, 0.4, D / 2 + 0.03));
-  g.add(box(1.5, 0.12, 0.2, paintMat, 0, 2.45, D / 2 + 0.06)); // door canopy
-  for (const sx of [-1, 1])
-    for (const sz of [1.9, 3.1]) {
-      g.add(box(1.0, 1.0, 0.1, GLOW, sx * sz, 1.1, D / 2 + 0.02));
-      for (let b = 0; b < 4; b++) g.add(box(0.03, 1.0, 0.04, trim, sx * sz - 0.375 + b * 0.25, 1.1, D / 2 + 0.1, 0));
-      g.add(box(1.15, 0.08, 0.14, trim, sx * sz, 0.98, D / 2 + 0.06));
-    }
-  // upper windows with open shutters, and a door to the veranda
-  for (const x of [-2.6, -1.2, 1.2, 2.6]) {
-    g.add(box(0.8, 1.0, 0.1, GLOW, x, 3.5, 2.07));
-    for (const sx of [-1, 1]) g.add(box(0.4, 1.0, 0.05, paintMat, x + sx * 0.6, 3.5, 2.12, 0.01));
-  }
-  g.add(box(1.0, 1.9, 0.1, darkWood, 0, 2.86, 2.07));
-  // the roof: a gable over the timber floor, tile courses, a ridge cap and a vent
-  const roofShape = new THREE.Shape([new THREE.Vector2(-D / 2 - 0.7, 0), new THREE.Vector2(D / 2 + 0.7, 0), new THREE.Vector2(0, 2.1)]);
-  const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: W + 1.4, bevelEnabled: false });
-  roofGeo.translate(0, 0, -(W + 1.4) / 2);
-  roofGeo.rotateY(Math.PI / 2);
-  const roof = new THREE.Mesh(roofGeo, roofMat);
-  roof.position.y = 5.2;
-  roof.castShadow = roof.receiveShadow = true;
-  g.add(roof, box(W + 1.6, 0.14, 0.35, paintMat, 0, 7.25, 0, 0.02));
-  g.add(box(0.7, 0.7, 0.7, concrete, 2.4, 7.0, -0.8)); // chimney
-  // the water tank and the dish, the little things that make a house look lived in
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.9, 14), clay(0x7fb8d8, { roughness: 0.5 }));
-  tank.position.set(-2.8, 7.0, -0.9);
-  tank.castShadow = true;
-  g.add(tank);
-  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.4, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), clay(0xf2eee6));
-  dish.position.set(3.2, 5.2, D / 2 + 0.1);
-  dish.rotation.x = 1.0;
-  g.add(dish, box(0.08, 0.5, 0.08, zinc, 3.2, 4.9, D / 2 + 0.05));
-  const ac = box(0.9, 0.55, 0.4, trim, -3.3, 1.3, D / 2 + 0.2);
-  g.add(ac);
-  return bake(g);
-}
-
-/** A balai: an open hut, a tile roof on four posts 2.4 m apart, with a lantern hanging in the middle. Centre on y = 0. */
-export function balai(): THREE.Group {
-  const g = new THREE.Group();
-  const post = clay(tone(0x8a6140), { roughness: 0.85 });
-  for (const dx of [-1.2, 1.2]) for (const dz of [-1.2, 1.2]) g.add(box(0.2, 2.5, 0.2, post, dx, 0, dz, 0.03));
-  g.add(box(2.8, 0.14, 2.8, post, 0, 2.45, 0, 0.03));
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.3, 4), clay(0xffffff, { map: tiles(4, 2), roughness: 0.75 }));
-  roof.rotation.y = Math.PI / 4;
-  roof.position.y = 3.2;
-  roof.castShadow = true;
-  roof.name = "roof"; // the game fades it while someone is under it
-  (roof.material as THREE.Material).transparent = true;
-  g.add(roof, box(1.6, 0.45, 0.5, post, 0, 0, -0.6, 0.04)); // a bench
-  return bake(g); // posts, beams and bench in one mesh; the roof stays its own
-}
-
-// Tambang Rush's river, villages and boats are built with the same tools and paints as the street.
+// Tambang Rush's river and Panjat Kelapa's kampong are built with the same tools and paints as the street.
 export {
   CREAM, DARK, GLOSS, GREY, LEAF, RUST, TILE, TIMBER, V, WHITE, WOOD, ZINC,
-  aerial, ball, banana, cable, cat, copies, cube, door, dye, fern, frond, gable, hibiscus, jar, lump, mesh, metres, paint, pole, pot, put, rail, stall, turned, wind, window_,
+  GRASS, aerial, ball, banana, cable, cat, copies, cube, door, dye, fbm, fern, frond, gable, hibiscus, houseConcrete, houseStilts, hut, jar, kapcai, lump, mesh, metres, paint, papaya, pole, pot, put, rail, rambutan,
+  stall, tuft, turned, well, wind, window_,
 };

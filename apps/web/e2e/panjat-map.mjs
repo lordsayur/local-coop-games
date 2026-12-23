@@ -1,19 +1,19 @@
 // Checks the Panjat Kelapa rules (no browser, no server): node apps/web/e2e/panjat-map.mjs
-// Needs a Node that runs .ts directly (22.18+, or --experimental-strip-types). A greedy climber gets from the ground to the zinc
-// guard, stalls under it (feet cannot pass), clears it only with a tight jump and goes on to the top; every ring pose holds; random
-// walks never get stuck; balance, stings, moss, the crouch, a fizzle and falls behave; roles split right for 1 to 9 players.
+// Needs a Node that runs .ts directly (22.18+, or --experimental-strip-types). A greedy climber gets from the ground to the top
+// past every obstacle, stepping over the zinc guard; every ring pose holds; random walks never get stuck; every coin can be grabbed; balance,
+// stings, moss and falls behave; roles split right for 1 to 9 players.
 import assert from "node:assert/strict";
-import { ANTS, BAND, CROUCH_MAX, JUMP_MAX, LIMBS, MOSS, RINGS, RUNGS, SNAP, STUN, TOP, WARMUP, assign, climber, drain, height, jumpHeight, land, pelvis, press, reach, ready, regrip, release, ringFor, step, surface, target } from "../src/games/panjat-map.ts";
+import { ANTS, BAND, COINS, GIRTH, JOINTS, LEAN, LIMBS, MOSS, RINGS, RUNGS, STUN, TOP, TREE, WARMUP, assign, climber, coins, drain, height, inArc, mid, pelvis, press, reach, regrip, release, ringFor, step, surface, takes, target, trunk } from "../src/games/panjat-map.ts";
 
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
 
 // every ring pose holds on all four limbs, and each is higher than the last
-RINGS.forEach((r, i) => {
-  const at = regrip(r);
+for (let m = -GIRTH; m <= GIRTH; m += 0.05) RINGS.forEach((r, i) => {
+  const at = regrip(r, m); // on every side of the trunk
   for (const l of LIMBS) assert.equal(surface(l, at[l].x, at[l].y), "grip", `ring ${r}: ${l} is not on a hold`);
-  if (i) assert.ok(pelvis(at) > pelvis(regrip(RINGS[i - 1])), "ring poses must climb");
+  if (i) assert.ok(pelvis(at) > pelvis(regrip(RINGS[i - 1], m)), "ring poses must climb");
 });
 // the tree: notches close enough to step through the moss, ants never on both halves at once
 for (const m of MOSS) {
@@ -21,7 +21,17 @@ for (const m of MOSS) {
   assert.ok(rs.length > 2, "a moss band without notches");
   for (let i = 1; i < rs.length; i++) assert.ok(rs[i] - rs[i - 1] <= 0.6 + 1e-9, `notch gap ${rs[i - 1]}..${rs[i]} is too wide`);
 }
-for (const a of ANTS) for (const b of ANTS) if (a !== b && a.y0 < b.y1 && b.y0 < a.y1) assert.ok(a.x1 <= b.x0 || b.x1 <= a.x0, "ants cover both halves");
+for (const a of ANTS) for (const b of ANTS) if (a !== b && a.y0 < b.y1 && b.y0 < a.y1) assert.ok(a.x1 <= b.x0 || b.x1 <= a.x0, "ants overlap");
+
+// one side of the trunk is free of moss, one of each pair of nests: at least a body's width
+const free = (rs) => {
+  let run = 0;
+  let best = 0;
+  for (let x = 0; x < GIRTH * 2; x += 0.01) best = Math.max(best, (run = rs.some((a) => inArc(x, a.x0, a.x1)) ? 0 : run + 0.01));
+  return best;
+};
+for (const rs of [[MOSS[0]], [MOSS[1]], ANTS.slice(0, 2), ANTS.slice(2)]) assert.ok(free(rs) > 0.48 && free(rs) < GIRTH, `no way round: ${free(rs).toFixed(2)} m`);
+assert.ok(inArc(0.1, 0, 0.2) && inArc(0.1 - GIRTH, 0, 0.2) && inArc(0.1 + 3 * GIRTH, 0, 0.2) && !inArc(-0.1, 0, 0.2), "arcs wrap");
 
 // the best upward grab for limb l: drags across and up, the highest hold wins (random: any hold within 5 cm of the best)
 function best(c, l, random = false) {
@@ -56,57 +66,53 @@ const climbUntilStuck = (c, random = false) => {
   while (n < 300 && climbStep(c, random)) n++;
   return n;
 };
-// all four pressed with these gaps (s) between presses, then let go swiping up: the events
-function jump(c, gaps = [0, 0, 0, 0], swipe = 1) {
-  const ev = [];
-  LIMBS.forEach((l, i) => {
-    if (gaps[i]) ev.push(...step(c, gaps[i]));
-    ev.push(...(press(c, l, gaps.slice(0, i + 1).reduce((s, g) => s + g, 0)) ?? [{ e: "ignored" }]));
-  });
-  ev.push(...step(c, 0.05));
-  for (const l of LIMBS) ev.push(...release(c, l, { x: 0, y: -swipe }));
-  return ev;
-}
 const has = (ev, e) => ev.some((v) => v.e === e);
-const feet = (c) => Math.min(c.at.lf.y, c.at.rf.y);
-
-// the climb: ground -> stalls under the guard -> a loose jump falls back to the 6 m ring -> a tight jump clears it -> top
+// the climb: ground to top on the front, one limb at a time
 const c = climber(0);
-let moves = climbUntilStuck(c);
-assert.ok(feet(c) <= BAND.y0 + 1e-9 && pelvis(c.at) > 7, `the climber must stall right under the guard (P ${pelvis(c.at).toFixed(2)})`);
-assert.ok(reach(c.at, "lf").y1 < BAND.y1 - SNAP, "feet must not be able to reach past the guard");
-const stallP = pelvis(c.at);
-let ev = jump(c, [0, 0.1, 0.1, 0.1]); // presses spread over 0.3 s: 0.96 m, short of the guard
-assert.ok(has(ev, "crouch") && has(ev, "fall") && !has(ev, "jump"), `a loose jump must fall: ${JSON.stringify(ev)}`);
-assert.equal(ev.find((v) => v.e === "fall").h, 6, "a fall from under the guard ends on the 6 m ring");
-assert.ok(pelvis(c.at) < stallP, "a fall never lifts you");
-for (let t = 0; t < 3; t += 0.1) step(c, 0.1); // the slide plays
-moves += climbUntilStuck(c);
-ev = jump(c); // all four at once: the full 1.6 m
-const hop = ev.find((v) => v.e === "jump");
-assert.ok(hop && hop.h >= 1.2, `a tight jump must clear the guard: ${JSON.stringify(ev)}`);
-assert.ok(feet(c) >= BAND.y1 - 1e-9, `feet must land above the guard (${feet(c)})`);
-assert.ok(!ready(c), "after a jump every limb has to move before the next");
-for (let t = 0; t < 1; t += 0.1) step(c, 0.1);
-const bal = c.bal;
-ev = LIMBS.flatMap((l) => press(c, l, 0) ?? []);
-assert.ok(has(ev, "fizzle") && !c.crouch && near(c.bal, bal - 0.3) && !Object.keys(c.free).length, "a jump before re-arming fizzles");
-for (let t = 0; t < 1; t += 0.1) step(c, 0.1);
-moves += climbUntilStuck(c);
+const moves = climbUntilStuck(c);
 assert.ok(height(c.at) >= TOP, `the climber must reach the top (${height(c.at).toFixed(2)} m)`);
 assert.ok(moves <= 100, `too many moves to the top: ${moves}`);
-
-// random climbers stalled under the guard always clear it with a full jump
-for (let k = 0; k < 150; k++) {
-  const r = climber(2);
+assert.ok(BAND.y1 - BAND.y0 < 0.55, "feet must be able to step over the guard");
+for (let k = 0; k < 100; k++) {
+  const r = climber(k % 4);
   climbUntilStuck(r, true);
-  assert.ok(feet(r) <= BAND.y0 + 1e-9, "a random climber got past the guard without jumping");
-  const got = land(r.at, JUMP_MAX);
-  assert.ok(got && Math.min(got.at.lf.y, got.at.rf.y) >= BAND.y1 - 1e-9, `stalled pose ${k} cannot clear the guard: ${JSON.stringify(r.at)}`);
+  assert.ok(height(r.at) >= TOP, `random climber ${k} got no further than ${height(r.at).toFixed(2)} m`);
 }
 
-// random walks (any drag, any limb) never reach a pose with no way up: a higher hold for some limb, or a jump that lands
-const ups = (w) => LIMBS.some((l) => (best(w, l)?.to.y ?? -1) > w.at[l].y + 0.02) || !!land(w.at, JUMP_MAX);
+// coins: always where a hand holds, spread up the trunk, and a climber from the ring below gets to every one
+let coinMoves = 0;
+for (let k = 0; k < 60; k++) {
+  const all = coins(rnd);
+  assert.equal(all.length, COINS);
+  const w = climber(0);
+  all.forEach((p, i) => {
+    assert.equal(surface("lh", p.x, p.y), "grip");
+    assert.ok(p.y > 2.2 && p.y < TOP - 0.4 && (!i || p.y > all[i - 1].y), `coin ${i} at ${p.y}`);
+    let n = 0;
+    while (!LIMBS.some((l) => takes(w.at[l], p))) {
+      assert.ok(n++ < 80, `coin ${i} of set ${k} cannot be reached: ${JSON.stringify([p, w.at])}`);
+      // the limb and drag that bring the body under the coin, or a hand onto it
+      const l = ["lh", "lf", "rh", "rf"][n % 4];
+      const hand = l[1] === "h";
+      let [pick, score] = [null, Infinity];
+      for (let dx = -1; dx <= 1; dx += 0.25) for (let dy = -1; dy <= 1; dy += 0.1) {
+        const to = target(w, l, { x: dx, y: dy });
+        if (surface(l, to.x, to.y) !== "grip") continue;
+        const d = Math.hypot(to.x - p.x, (to.y - (hand ? p.y : p.y - 1.9)) * 1) + rnd() * 0.03;
+        if (d < score) (score = d), (pick = { x: dx, y: dy });
+      }
+      if (!pick) continue;
+      press(w, l, 0);
+      release(w, l, pick);
+      step(w, 0.1);
+    }
+    coinMoves += n;
+  });
+}
+assert.ok(takes({ x: 0.1 + GIRTH, y: 5 }, { x: 0, y: 5 }) && !takes({ x: 0.4, y: 5 }, { x: 0, y: 5 }), "a coin is the same coin on every turn");
+
+// random walks (any drag, any limb) never reach a pose with no way up: a higher hold for some limb
+const ups = (w) => LIMBS.some((l) => (best(w, l)?.to.y ?? -1) > w.at[l].y + 0.02);
 for (let k = 0; k < 300; k++) {
   const w = climber(Math.floor(rnd() * RINGS.length));
   for (let i = 0; i < 60; i++) {
@@ -119,6 +125,55 @@ for (let k = 0; k < 300; k++) {
     while (w.busy > 0) step(w, 0.5);
     assert.ok(ups(w), `stuck at ${JSON.stringify(w.at)}`);
   }
+}
+
+// going round: every limb dragged sideways in turn takes the body right round the tree, both ways, and it stays level and balanced
+for (const [ring, way] of [[0, 1], [0, -1], [1, 1], [2, -1], [3, 1]]) {
+  const w = climber(ring);
+  let n = 0;
+  for (const p0 = pelvis(w.at); Math.abs(mid(w.at)) < GIRTH; n++) {
+    assert.ok(n < 60, `ring ${ring}: stuck going round at ${mid(w.at).toFixed(2)} m`);
+    const l = (way > 0 ? ["rh", "rf", "lh", "lf"] : ["lh", "lf", "rh", "rf"])[n % 4];
+    const at = w.at[l].x;
+    press(w, l, 0);
+    for (const dy of [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3]) {
+      const to = target(w, l, { x: way, y: dy });
+      if (surface(l, to.x, to.y) !== "grip" && dy !== -0.3) continue;
+      release(w, l, { x: way, y: dy });
+      break;
+    }
+    assert.ok((w.at[l].x - at) * way > -0.12, "a sideways drag went the wrong way");
+    step(w, 0.2);
+    assert.ok(Math.abs(pelvis(w.at) - p0) < 1 && w.bal > 0, "going round lost height or balance");
+  }
+  if (!ring) assert.ok(n <= 24, `once round takes ${n} moves`);
+}
+// a fall slides straight down, on the side the climber was on
+{
+  const w = climber(3);
+  for (const l of LIMBS) w.at[l].x += 0.9;
+  const m = mid(w.at);
+  for (const l of ["lh", "rh"]) press(w, l, 0);
+  while (!has(step(w, 0.05), "fall"));
+  assert.ok(near(mid(w.at), m, 0.11), "a fall must keep to its side");
+}
+// the trunk: foot fixed, never stretched, and the higher the climber the further the crown goes over
+{
+  const rest = { x: LEAN, z: 0 };
+  const calm = { x: 0, z: 0 };
+  const tip = (p) => p[JOINTS][0];
+  const bare = trunk(rest, calm, 0, calm);
+  assert.ok(tip(bare) > LEAN * 0.9 && tip(bare) < LEAN * 1.1 && bare[JOINTS][1] > TREE * 0.95);
+  let last = tip(bare);
+  for (let a = 1; a <= TREE; a++) {
+    const p = trunk(rest, { x: 3, z: 0 }, a, calm);
+    assert.deepEqual(p[0], [0, 0, 0]);
+    for (let i = 1; i < p.length; i++) assert.ok(near(Math.hypot(...p[i].map((v, k) => v - p[i - 1][k])), TREE / JOINTS), "the trunk stretched");
+    assert.ok(tip(p) > last, `a climber at ${a} m must bend it more`);
+    last = tip(p);
+  }
+  assert.ok(last > LEAN + 2, `the bend must show: ${last.toFixed(1)} m`);
+  assert.ok(trunk(rest, { x: 99, z: 99 }, TREE, calm).flat().every(Number.isFinite), "a wild spring must not break it");
 }
 
 // balance
@@ -139,24 +194,6 @@ assert.equal(drain([...LIMBS.slice(0, 3), "rf"]), -6);
   assert.ok(t > 0.36 && t < 0.42, `both hands off falls in about 0.4 s (${t})`);
   assert.ok(b.busy > 0 && !press(b, "lh", 1), "no input while the fall plays");
 }
-// a crouch: no drain while everyone swipes, a fall if it is held too long; a dropped phone cancels it, no fall
-{
-  const b = climber(0);
-  assert.ok(has(jump(b, [0, 0, 0, 0], 0), "fall"), "letting go without swiping falls");
-  const d = climber(0);
-  for (const l of LIMBS) press(d, l, 0);
-  assert.ok(d.crouch);
-  step(d, 0.5);
-  assert.ok(d.bal === 1 && d.crouch, "a crouch does not drain");
-  assert.ok(has(step(d, CROUCH_MAX), "fall"), "a crouch held too long falls");
-  const e = climber(0);
-  for (const l of LIMBS) press(e, l, 0);
-  assert.ok(has(release(e, "lh", null), "abort") && !e.crouch && !Object.keys(e.free).length && e.bal === 1, "a cancelled crouch aborts");
-  // four free but too loose for a crouch: a fall in a moment
-  const f = climber(0);
-  LIMBS.forEach((l, i) => (i && step(f, 0.12), press(f, l, i * 0.12)));
-  assert.ok(!f.crouch && has(step(f, 0.2), "fall"), "presses spread over 0.36 s must fall");
-}
 assert.ok(ANTS.every((a) => a.y0 >= WARMUP) && MOSS.every((m) => m.y0 >= WARMUP) && BAND.y0 >= WARMUP, "nothing bites in the first 3 m");
 // ants sting (the limb snaps back and is stunned), moss without a notch snaps back
 {
@@ -171,10 +208,11 @@ assert.ok(ANTS.every((a) => a.y0 >= WARMUP) && MOSS.every((m) => m.y0 >= WARMUP)
   assert.equal(press(s, "lh", 0.1), null, "a stung hand cannot let go");
   step(s, STUN + 0.05);
   assert.deepEqual(press(s, "lh", 2), [], "the sting wears off");
-  const m = climber(1); // hands on the 4.6 notch, moss all round
+  const m = climber(1);
+  for (const l of ["lh", "rh"]) m.at[l].y = 4; // hands on a notch, moss all round
   press(m, "lh", 0);
   const was = { ...m.at.lh };
-  assert.equal(release(m, "lh", { x: 0, y: -(4.85 - was.y) / 1.2 })[0].e, "slip");
+  assert.equal(release(m, "lh", { x: 0, y: -(4.22 - was.y) / 1.2 })[0].e, "slip");
   assert.deepEqual(m.at.lh, was, "a slip snaps back");
   assert.ok(near(m.bal, 0.85));
 }
@@ -182,13 +220,6 @@ assert.ok(ANTS.every((a) => a.y0 >= WARMUP) && MOSS.every((m) => m.y0 >= WARMUP)
 assert.equal(ringFor(0.5), 0);
 assert.equal(ringFor(pelvis(regrip(3)) + 0.1), 1);
 assert.equal(ringFor(100), RINGS.length - 1);
-// jump height: tight presses and full swipes go highest
-assert.equal(jumpHeight(0, 1), JUMP_MAX);
-assert.equal(jumpHeight(0.1, 1), JUMP_MAX);
-assert.ok(near(jumpHeight(0.2, 1), 1.28) && near(jumpHeight(0.3, 1), 0.96) && near(jumpHeight(0, 0.5), 0.8));
-assert.equal(jumpHeight(0.31, 1), 0);
-assert.equal(jumpHeight(0, 0.1), 0);
-
 // roles
 const seats = (n, off = []) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, index: i, on: !off.includes(i) }));
 const limbsOf = (r, i) => r.limbs.get(`p${i}`).join(" ");
@@ -220,4 +251,4 @@ assert.ok(limbsOf(r, 1) === "" && limbsOf(r, 0) === "lh" && limbsOf(r, 2) === "r
 const shuffled = seats(6).reverse();
 assert.deepEqual([...assign(shuffled, true).limbs].sort(), [...assign(seats(6), true).limbs].sort(), "seat order, not list order");
 
-console.log(`ok: ring poses, tree, climb to the top in ${moves} moves with one jump, guard needs a tight jump (150 stalls), 300 random walks, balance, crouch, stings, moss, rings, jump heights, roles for 1-9`);
+console.log(`ok: ring poses, tree, to the top in ${moves} moves, 100 random climbs, ${COINS} coins x 60 (${(coinMoves / 60 / COINS).toFixed(1)} moves each), 300 random walks, round the trunk both ways, the curve, balance, stings, moss, rings, roles for 1-9`);

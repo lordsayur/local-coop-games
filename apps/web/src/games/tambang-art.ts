@@ -1123,3 +1123,6 @@ export function crate(): THREE.Group {
   g.add(ring);
   return g;
 }
+
+// Panjat Kelapa's kampong stands by the same river.
+export { GOLD, VILLAGERS, egret, mosque, person, pokok, ripples, rumah, shades, string };

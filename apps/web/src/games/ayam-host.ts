@@ -10,7 +10,7 @@ import { tag, type Tag } from "../kit/tag";
 import type { Player, Room } from "../net";
 import { GRILLS, TEAM_COLORS, TEAM_NAMES, bake, car as makeCar, chicken, flock, hat, patches, street, washing, type Hen as HenModel } from "./ayam-art";
 import {
-  BALAI, CAR, DISCS, dodgeChance, HALF_D, HALF_W, HEN_R, LANES, LINES, PARKED_CARS, PEN_W, PENS, PROPS, RADIUS, carHits, clear, grip, henSpawns, inPen, makeField, penRect, penSlot, resetProps, rockAt, soak, spawn, walls,
+  BALAI, CAR, DISCS, FENCES, FENCE_LEN, dodgeChance, HALF_D, HALF_W, HEN_R, LANES, LINES, PARKED_CARS, PEN_W, PENS, PROPS, RADIUS, carHits, clear, grip, henSpawns, inPen, keepIn, makeField, penRect, penSlot, resetProps, rockAt, soak, spawn, view, walls,
   type Disc, type Rock,
 } from "./ayam-map";
 import type { Cleanup, Finish, Options } from "./index";
@@ -179,7 +179,7 @@ const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a
 export function arena(root: HTMLElement, room: Room, finish: Finish | undefined, _opts: Options): Cleanup {
   const st = stage(root);
   const { scene, camera } = st;
-  st.shadowReach(Math.hypot(HALF_W, HALF_D) + 1);
+  st.shadowReach(Math.hypot(view.w0, HALF_D) + 1);
   Object.assign(scene.fog as THREE.Fog, { near: 95, far: 260 }); // the long lens stands ~65 m off: no haze over the field
   const fx = new Particles(scene); // what glows: stars, sparks, the team burst at a coop
   const stuff = new Particles(scene, { glow: false, size: 0.26, gravity: 4, drag: 2.2 }); // what is matter: feathers float, mud and dust fall
@@ -258,21 +258,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         for (const m of lootMesh[kind]) m.frustumCulled = false; // they get about
       }
       many("lantern", by("lantern"));
-      // a fence along the far edges, trees and rocks beyond it: the street is a diorama, but a lived-in one
-      const fence: THREE.Matrix4[] = [];
-      for (let x = -HALF_W + 0.95; x < HALF_W; x += 1.9) if (Math.abs(x) > 3) for (const z of [-HALF_D - 0.3, HALF_D + 0.3]) fence.push(place(x, z));
-      for (let z = -HALF_D + 0.95; z < HALF_D; z += 1.9) for (const x of [-HALF_W - 0.3, HALF_W + 0.3]) fence.push(place(x, z, Math.PI / 2));
+      // the odd lengths of fence; nothing closes the place in
+      const fence = FENCES.flatMap((f) => Array.from({ length: f.n }, (_, i) => {
+        const o = (i - (f.n - 1) / 2) * FENCE_LEN;
+        return f.along === "x" ? place(f.x + o, f.z) : place(f.x, f.z + o, Math.PI / 2);
+      }));
       scene.add(k.many("fence", fence));
-      // beyond the fence the grove goes on: more palms (the rest of the green is in ayam-art's street())
-      const grove: THREE.Matrix4[] = [];
-      for (let i = 0; i < 34; i++) {
-        const a = (i / 34) * Math.PI * 2 + 0.09;
-        const out = 2.4 + ((i * 37) % 10) * 0.42;
-        const x = Math.max(-HALF_W - out, Math.min(HALF_W + out, Math.cos(a) * 60));
-        const z = Math.max(-HALF_D - out, Math.min(HALF_D + out, Math.sin(a) * 45));
-        if (Math.abs(x) > 6 && !(z > HALF_D && out < 4.5)) grove.push(place(x, z, i * 1.7).scale(new THREE.Vector3(1.15, 1.1 + (i % 4) * 0.12, 1.15)));
-      }
-      scene.add(k.many("tree", grove));
     })
     .catch((e) => console.error("kit failed to load", e));
 
@@ -500,7 +491,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   }
 
   // --- camera: zoom so the whole street fills the stage ---
-  // the field is the whole screen: frame exactly its four corners
+  // frame the four corners of the yards; whatever else that shows is in play too (`view`)
   const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => new THREE.Vector3(sx * HALF_W, 0, sz * HALF_D)));
   const aim = new THREE.Vector3(0, 0.5, 0);
   const camBase = new THREE.Vector3();
@@ -538,6 +529,18 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     camera.projectionMatrix.elements[9] = (e[2] + e[3]) / 2;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camBase.copy(camera.position);
+    // the edge of the screen is the only fence: find the ground in its corners (at the far side, room for a head and a hat)
+    const at = (x: number, y: number, up: number) => {
+      const eye = new THREE.Vector3(x, y, -1).unproject(camera);
+      const ray = new THREE.Vector3(x, y, 1).unproject(camera).sub(eye);
+      return eye.addScaledVector(ray, (up - eye.y) / ray.y);
+    };
+    const [near, far] = [at(1, -1, 0), at(1, 1, 3.2)];
+    const k = (far.x - near.x) / (far.z - near.z);
+    view.z0 = Math.min(far.z, 0.5 - HALF_D); // never less than the yards
+    view.z1 = Math.max(near.z, HALF_D);
+    view.w0 = Math.min(43, near.x + k * (view.z0 - near.z)); // the painted ground ends at 44
+    view.w1 = near.x + k * (view.z1 - near.z);
   };
   const observer = new ResizeObserver(fit); // made after the stage's own, so it runs after the stage resizes
   observer.observe(root);
@@ -714,8 +717,9 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   const flyProp = (k: Loose, h: number) => {
     k.vy -= GRAVITY * h;
     k.y += k.vy * h;
-    k.x = THREE.MathUtils.clamp(k.x + k.kx * h, -HALF_W + 0.5, HALF_W - 0.5);
-    k.z = THREE.MathUtils.clamp(k.z + k.kz * h, -HALF_D + 0.5, HALF_D - 0.5);
+    k.x += k.kx * h;
+    k.z += k.kz * h;
+    keepIn(k);
     k.roll += h * 9;
     const q = { x: k.x, z: k.z };
     const hit = walls(q, 0.3);
@@ -1050,7 +1054,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   rainLines.visible = false;
   scene.add(rainLines);
   const putDrop = (i: number, y = Math.random() * 16) => {
-    const x = (Math.random() * 2 - 1) * (HALF_W + 3);
+    const x = (Math.random() * 2 - 1) * (view.w0 + 1);
     const z = (Math.random() * 2 - 1) * (HALF_D + 3);
     drops.set([x, y, z, x - 0.12, y + 0.9, z], i * 6);
   };

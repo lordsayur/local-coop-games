@@ -6,7 +6,7 @@ import {
   aerial, bake, ball, banana, cable, car, cat, copies, cube, door, dye, fern, frond, gable, hibiscus, jar, lump, mesh, metres, paint, pole, pool, pot, put, rail, stall, turned, washing, wind, window_,
 } from "./ayam-art";
 import { rng } from "./ayam-map";
-import { BANK_X, HALF_D, HALF_W, LAND_X, MOORED, SHIP, TAMBING, TITI, VILLAGES, shore, type Box, type Junk, type Tambing, type Village } from "./tambang-map";
+import { BANK_K, HALF_D, LAND_X, MOORED, PLACES, SHIP, TAMBING, TITI, TOWN, VILLAGES, bankX, shore, type Box, type Junk, type Place, type Tambing } from "./tambang-map";
 
 /**
  * Models for Tambang Rush: the Brunei river between the town waterfront (golden-domed mosque, shophouses, promenade) and
@@ -26,7 +26,8 @@ const GOLD = clay(0xe8ac32, { roughness: 0.28, metalness: 0.75, sheen: 0, bump: 
 
 // ---------------------------------------------------------------- the water
 
-const FW = HALF_W * 2; // the shore and foam maps cover the field
+const MAP_W = 72; // the shore and foam maps reach the far bank where it is furthest off
+const FW = MAP_W * 2;
 const FD = HALF_D * 2;
 const bytes = (w: number, h: number, data: Uint8Array<ArrayBuffer>, format: THREE.PixelFormat) => {
   const t = new THREE.DataTexture(data, w, h, format);
@@ -71,7 +72,7 @@ const ripples = () => {
 const shoreMap = () => {
   const [w, h] = [FW * 4, FD * 4];
   const d = new Uint8Array(w * h);
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) d[j * w + i] = Math.max(0, Math.min(255, ((shore((i + 0.5) / 4 - HALF_W, (j + 0.5) / 4 - HALF_D) + 2) / 10) * 255));
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) d[j * w + i] = Math.max(0, Math.min(255, ((shore((i + 0.5) / 4 - MAP_W, (j + 0.5) / 4 - HALF_D) + 2) / 10) * 255));
   return bytes(w, h, d, THREE.RedFormat);
 };
 
@@ -103,7 +104,7 @@ uniform vec3 uDeep, uMid, uShal, uFroth;`)
   float streak = texture2D(uRip, vec2(vW.x / 38.0, vW.y / 130.0 - uTime * 0.006)).a;
   float d = texture2D(uShore, clamp(fuv, 0.002, 0.998)).r * 10.0 - 2.0 + (r1.a - 0.5) * 0.9;
   vec3 wet = mix(uDeep, uMid, clamp(streak * 1.1 - 0.12 + (r1.b - 0.5) * 0.35, 0.0, 1.0));
-  float bank = min(vW.x - ${(LAND_X + 0.01).toFixed(2)}, ${(BANK_X + 0.01).toFixed(2)} - vW.x) + (r1.a - 0.5) * 3.0 + (streak - 0.5) * 4.0;
+  float bank = min(vW.x - ${LAND_X.toFixed(2)}, ${bankX(0).toFixed(2)} - vW.x - ${BANK_K.toFixed(3)} * vW.y) + (r1.a - 0.5) * 3.0 + (streak - 0.5) * 4.0;
   wet = mix(uShal, wet, smoothstep(-1.5, 6.5, bank) * 0.85 + 0.15 * smoothstep(-0.5, 3.0, d)); // silt along the banks
   wet *= mix(0.42, 1.0, smoothstep(-1.1, 0.5, d)); // under the decks
   wet += vec3(0.05, 0.09, 0.075) * smoothstep(0.62, 0.95, r1.b * 0.5 + r2.b * 0.55); // light through the crests
@@ -118,7 +119,7 @@ uniform vec3 uDeep, uMid, uShal, uFroth;`)
   vec2 slope = (r1.xy + r2.yx - 1.0) * 0.42 * (1.0 - froth * 0.6);
   normal = normalize(normal - (viewMatrix * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);`);
   };
-  const surface = new THREE.Mesh(new THREE.PlaneGeometry(FW + 50, FD + 90, 150, 146).rotateX(-Math.PI / 2), mat);
+  const surface = new THREE.Mesh(new THREE.PlaneGeometry(FW + 40, FD + 70, 160, 146).rotateX(-Math.PI / 2), mat);
   surface.receiveShadow = true;
   scene.add(surface);
 
@@ -132,7 +133,7 @@ uniform vec3 uDeep, uMid, uShal, uFroth;`)
   let due = 0;
   return {
     foam(x: number, z: number, r: number, k: number) {
-      const [cx, cz, cr] = [(x + HALF_W) * 2 - 0.5, (z + HALF_D) * 2 - 0.5, r * 2];
+      const [cx, cz, cr] = [(x + MAP_W) * 2 - 0.5, (z + HALF_D) * 2 - 0.5, r * 2];
       for (let j = Math.max(0, Math.ceil(cz - cr)); j <= Math.min(h - 1, cz + cr); j++)
         for (let i = Math.max(0, Math.ceil(cx - cr)); i <= Math.min(w - 1, cx + cr); i++) {
           const f = k * (1 - Math.hypot(i - cx, j - cz) / cr);
@@ -305,10 +306,10 @@ const perahu = (g: THREE.Object3D, bow: C, stripe: C, roof?: [C, C]) => {
   }
 };
 
-/** A water taxi: `bow` colours the foredeck (what you read from far away), `stripe` the hull. A named "bench2" is the power-up's seat. */
-export function boat(bow: number, stripe: number, ai = false): { g: THREE.Group; bench2: THREE.Object3D } {
+/** A water taxi: `bow` colours the foredeck (what you read from far away), `stripe` the hull; `awning` gives it a canvas roof. A named "bench2" is the power-up's seat. */
+export function boat(bow: number, stripe: number, awning = false): { g: THREE.Group; bench2: THREE.Object3D } {
   const g = new THREE.Group();
-  perahu(g, tone(bow), tone(stripe), ai ? [0x4f86b8, 0xf2e6cc] : undefined);
+  perahu(g, tone(bow), tone(stripe), awning ? [0x4f86b8, 0xf2e6cc] : undefined);
   pole(g, 0.025, 0.025, 0.95, 0x3a3f45, 0.62, 0.35, -2.55, { n: 5 });
   mesh(g, new THREE.SphereGeometry(0.1, 8, 6), GLOW, 0.62, 1.34, -2.55); // the taxi's lamp
   pool(g, 0, 0.18, 0.8, 4.2);
@@ -321,10 +322,10 @@ export function boat(bow: number, stripe: number, ai = false): { g: THREE.Group;
   return { g, bench2: b2 };
 }
 
-/** The river cruiser, facing +z: a white hull with a blue sheer line, cabin decks with balconies, a sun deck with a pool, a bridge, lifeboats. */
+/** The river cruiser, facing +z: a white hull with a blue sheer line, cabin decks with balconies, a sun deck with a pool, a bridge, lifeboats. Built 34 x 8 m, drawn as big as SHIP says. */
 export function ship(): THREE.Group {
   const g = new THREE.Group();
-  const [H, W] = [SHIP.len / 2, SHIP.wid / 2];
+  const [H, W] = [17, 4];
   const outline = (k: number) => {
     const s = new THREE.Shape();
     s.moveTo(-W * k + 0.5, -H * k);
@@ -386,8 +387,10 @@ export function ship(): THREE.Group {
   for (const s of [-1, 1]) pole(g, 0.28, 0.28, 0.5, 0x5a6670, s * 0.8, 2.58, 11.5, { n: 10 }), cube(g, 0.14, 0.5, 0.3, 0x3a4048, s * 2.6, 0.9, 12.6);
   pole(g, 0.05, 0.03, 2.2, 0xd8dde0, 0, 2.5, H - 1.4, { n: 5 });
   string(g, [0, 4.6, H - 1.4], [0, 9.6, 2.8], 0.4, [0xe05a4a, 0xf2c84b, 0x4f9ad0, 0xf6f1e6]);
-  for (const s of [-1, 1]) for (const z of [-11, -4, 3]) { pool(g, s * (W + 0.8), 0.22, z, 3.6); dim(g); }
-  return bake(g);
+  for (const s of [-1, 1]) for (const z of [-11, -4, 3]) { pool(g, s * (W + 0.8), 0.32, z, 3.6); dim(g); }
+  const out = new THREE.Group();
+  bake(g).scale.set(SHIP.wid / (W * 2), SHIP.len / (H * 2), SHIP.len / (H * 2));
+  return out.add(g);
 }
 
 // ---------------------------------------------------------------- Kampong Ayer
@@ -542,18 +545,8 @@ const clutter = (g: THREE.Object3D, k: number, seed: number) => {
     for (const z of [0.35, 1.65]) pole(g, 0.17, 0.15, 0.36, z > 1 ? 0xd8483a : 0x4f93b8, 0.4, 0, z, { n: 10 });
   }
 };
-/** What stands on each row of decking of each group, north to south, and which way it is pushed: the other side of the row is open deck (berths and titi start there). */
-const ROWS: { kind: "house" | "shop" | "surau" | "school" | "shed" | "racks"; side: number }[][] = [
-  [{ kind: "house", side: -1 }, { kind: "house", side: 1 }, { kind: "shop", side: -1 }],
-  [{ kind: "house", side: -1 }, { kind: "surau", side: 1 }, { kind: "house", side: -1 }],
-  [{ kind: "shed", side: -1 }, { kind: "house", side: 1 }],
-  [{ kind: "house", side: 1 }, { kind: "school", side: -1 }],
-  [{ kind: "house", side: -1 }, { kind: "racks", side: 1 }],
-];
-const rowsOf = (v: Village, i: number) => ROWS[i].map((o, k) => ({ ...o, d: v.d / ROWS[i].length, z: v.z - v.d / 2 + ((k + 0.5) * v.d) / ROWS[i].length }));
-
-/** A Kampong Ayer group on its stilts: decks laid at slightly different times, a house or a landmark on each row, life on the open side. */
-const village = (g: THREE.Object3D, v: Village, i: number) => {
+/** One village on its stilts: two decks laid at different times, a house or a landmark on each, life on the open side. */
+const village = (g: THREE.Object3D, v: Place, i: number) => {
   const r = rng(i + 41);
   const put_ = (x: number, z: number, build: (p: THREE.Group) => void, ry = 0) => {
     const p = new THREE.Group();
@@ -562,35 +555,36 @@ const village = (g: THREE.Object3D, v: Village, i: number) => {
     build(p);
     g.add(p);
   };
-  rowsOf(v, i).forEach((row, k) => {
-    const seed = i * 3 + k + 1;
-    const [w, open] = [5.1, -row.side];
-    const hx = v.x + row.side * (v.w / 2 - w / 2 - 0.25);
-    const [ox, ow] = [v.x + open * (v.w / 2 - 1.3), 2.6]; // the open deck: 2.6 m of it
-    cube(g, v.w - ow, 0.14, row.d, [0xb08a62, 0xa8845f, 0xbc9468][k % 3], v.x - (open * ow) / 2, DECK - 0.14, row.z, { m: WOOD });
-    cube(g, ow, 0.14, row.d, [0xc9a273, 0xb99468, 0xd0aa7c][(k + i) % 3], ox, DECK - 0.12 - r() * 0.04, row.z, { m: WOOD, lie: true });
-    const build = { house: rumah, shop, surau, school, shed, racks: rumah }[row.kind];
-    put_(hx, row.z, (p) => build(p, row.kind === "surau" ? 4 : w, row.d - 0.35, seed));
-    const near = (z: number) => TAMBING.some((t) => t.village === i && t.face === open && Math.abs(t.z - z) < 1.5);
-    const edge = v.x + open * (v.w / 2 - 0.08);
-    for (let z = row.z - row.d / 2; z < row.z + row.d / 2 - 0.3; z += 0.75) if (!near(z) && !near(z + 0.75)) rail(g, z, Math.min(z + 0.75, row.z + row.d / 2), DECK, edge, WHITE, "z");
-    // things on the open deck: away from the berth's gangway
-    const berth = TAMBING.find((t) => t.village === i && t.face === open && Math.abs(t.z - row.z) < row.d / 2);
-    if (row.kind === "shed") put_(ox, row.z + 0.1, halfBuilt);
-    else if (row.kind === "racks") for (const s of [-1, 1]) put_(ox + 0.1, row.z + s * 1.45, (p) => rack(p, 1.7, 1.05));
-    else if (row.kind === "school") put_(ox - 0.5, row.z - 1.2, flag);
-    else if (!berth || row.d > 4.2) put_(ox - open * 0.9, row.z, (p) => clutter(p, berth ? 2 : seed % 3, seed), open > 0 ? 0 : Math.PI);
-    for (let n = 0; n < 2; n++) pot(g, ox - open * 1.05, DECK, row.z + (n - 0.5) * 2.6, r() < 0.5 ? 0xe85a8a : 0xf2b83a, 0.8);
-  });
-  // trim along the front and back, a ladder down to the water
-  for (const s of [-1, 1]) cube(g, v.w + 0.1, 0.2, 0.12, DARK, v.x, DECK - 0.24, v.z + (s * v.d) / 2), cube(g, 0.12, 0.2, v.d + 0.1, DARK, v.x + (s * v.w) / 2, DECK - 0.24, v.z);
-  for (const s of [-0.28, 0.28]) cube(g, 0.07, 1.7, 0.07, TIMBER, v.x - 0.6 + s, -0.45, v.z + v.d / 2 + 0.1);
-  for (let n = 0; n < 4; n++) cube(g, 0.56, 0.05, 0.1, TIMBER, v.x - 0.6, 0.05 + n * 0.28, v.z + v.d / 2 + 0.1);
-  // the group's colour on pennants from corner to corner: which village this is, from across the room
   const c = tone(v.color);
-  const [x0, x1, zf] = [v.x - v.w / 2 + 0.15, v.x + v.w / 2 - 0.15, v.z + v.d / 2 - 0.12];
-  for (const x of [x0, x1]) pole(g, 0.05, 0.04, 3.1, 0xd9c49a, x, DECK, zf, { n: 6 });
-  string(g, [x0, DECK + 3, zf], [x1, DECK + 3, zf], 0.35, [c, 0xf6efdc]);
+  v.decks.forEach((d, k) => {
+    const seed = [1, 3, 5, 4, 6, 8, 11, 10, 13, 14][i * 2 + k];
+    const [w, open] = [5.1, -d.side];
+    const hx = d.x + d.side * (d.w / 2 - w / 2 - 0.25);
+    const [ox, ow] = [d.x + open * (d.w / 2 - 1.3), 2.6]; // the open deck: 2.6 m of it
+    cube(g, d.w - ow, 0.14, d.d, [0xb08a62, 0xa8845f, 0xbc9468][seed % 3], d.x - (open * ow) / 2, DECK - 0.14, d.z, { m: WOOD });
+    cube(g, ow, 0.14, d.d, [0xc9a273, 0xb99468, 0xd0aa7c][(seed + i) % 3], ox, DECK - 0.12 - r() * 0.04, d.z, { m: WOOD, lie: true });
+    const build = { house: rumah, shop, surau, school, shed, racks: rumah }[d.kind];
+    put_(hx, d.z, (p) => build(p, d.kind === "surau" ? 4 : w, d.d - 0.5, seed));
+    const edge = d.x + open * (d.w / 2 - 0.08);
+    for (let z = d.z - d.d / 2; z < d.z + d.d / 2 - 0.3; z += 0.75) if (Math.abs(z + 0.375 - d.z) > 1.4) rail(g, z, Math.min(z + 0.75, d.z + d.d / 2), DECK, edge, WHITE, "z"); // open at the jetty
+    // things on the open deck, clear of the gangway and of the titi's end
+    const far = k ? 1 : -1; // the end away from the titi
+    if (d.kind === "shed") put_(ox + open * 0.1, d.z - 0.1, halfBuilt);
+    else if (d.kind === "racks") put_(ox + 0.1, d.z + far * 2.1, (p) => rack(p, 1.8, 1.2));
+    else if (d.kind === "school") put_(ox - open * 0.5, d.z + far * 2.3, flag);
+    else put_(ox - open * 0.9, d.z + far * 1.2, (p) => clutter(p, seed % 3, seed), open > 0 ? 0 : Math.PI);
+    pot(g, ox - open * 1.05, DECK, d.z + far * 2.7, r() < 0.5 ? 0xe85a8a : 0xf2b83a, 0.8);
+    pot(g, ox - open * 1.05, DECK, d.z - far * 2.6, 0xf4eee0, 0.8);
+    // trim along the edges, a ladder down to the water
+    for (const s of [-1, 1]) cube(g, d.w + 0.1, 0.2, 0.12, DARK, d.x, DECK - 0.24, d.z + (s * d.d) / 2), cube(g, 0.12, 0.2, d.d + 0.1, DARK, d.x + (s * d.w) / 2, DECK - 0.24, d.z);
+    const lx = d.x + open * 3;
+    for (const s of [-0.28, 0.28]) cube(g, 0.07, 1.7, 0.07, TIMBER, lx + s, -0.45, d.z + d.d / 2 + 0.1);
+    for (let n = 0; n < 4; n++) cube(g, 0.56, 0.05, 0.1, TIMBER, lx, 0.05 + n * 0.28, d.z + d.d / 2 + 0.1);
+    // the village's colour on pennants from corner to corner of each deck: both belong together
+    const [x0, x1, zf] = [d.x - d.w / 2 + 0.15, d.x + d.w / 2 - 0.15, d.z + d.d / 2 - 0.12];
+    for (const x of [x0, x1]) pole(g, 0.05, 0.04, 3.1, 0xd9c49a, x, DECK, zf, { n: 6 });
+    string(g, [x0, DECK + 3, zf], [x1, DECK + 3, zf], 0.35, [c, 0xf6efdc]);
+  });
 };
 /** The flag at the school: Brunei's yellow with its white and black bands. */
 const flag = (g: THREE.Object3D) => {
@@ -613,7 +607,7 @@ const flag = (g: THREE.Object3D) => {
 /** A tambing: planks on piles, tyres to land against, a name board in the village's colour, a lamp, steps to the boats. */
 const pier = (g: THREE.Object3D, t: Tambing) => {
   const { x, z, w, d } = t.pier;
-  const c = tone(t.color);
+  const c = tone(PLACES[t.place].color);
   const out = x + t.face * (w / 2);
   cube(g, w + 0.2, 0.14, d, 0xcfa878, x - t.face * 0.1, PIER_Y - 0.14, z, { m: WOOD });
   for (const s of [-1, 1]) cube(g, w, 0.16, 0.1, DARK, x, PIER_Y - 0.26, z + (s * d) / 2);
@@ -655,7 +649,7 @@ const titi = (g: THREE.Object3D, b: Box) => {
 /** Every pile in one draw: dark and weedy at the waterline, bleached above. */
 const piles = () => {
   const at: THREE.Matrix4[] = [];
-  for (const v of VILLAGES) {
+  for (const v of VILLAGES.flatMap((v) => v.decks)) {
     const [nx, nz] = [Math.round(v.w / 1.6), Math.round(v.d / 1.5)];
     for (let i = 0; i <= nx; i++) for (let k = 0; k <= nz; k++) if (i === 0 || i === nx || k === nz || k === 0) at.push(put(v.x - v.w / 2 + 0.1 + (i / nx) * (v.w - 0.2), v.z - v.d / 2 + 0.1 + (k / nz) * (v.d - 0.2), i + k * 2, 1 + ((i * 7 + k * 3) % 5) * 0.05));
   }
@@ -664,9 +658,9 @@ const piles = () => {
   pole(g, 0.17, 0.16, 0.3, 0x4f6a3a, 0, -0.05, 0, { n: 8 });
   return copies(g, at);
 };
-/** The power line that hops from group to group on concrete poles, and strings of bulbs over the titian. */
+/** The power line that hops from deck to deck and village to village on concrete poles, and strings of bulbs over the titian. */
 const wires = (g: THREE.Object3D) => {
-  const at: [number, number][] = [[17.7, -19], [17.7, -7.8], [17.7, 7], [17.7, 18.1], [30.3, -14.9], [30.3, -4.1], [37.7, 4.1], [37.7, 14.3]];
+  const at = VILLAGES.flatMap((v) => v.decks.map((d, k): [number, number] => [d.x - d.side * 1.25, d.z + (k ? 1 : -1) * (d.d / 2 - 0.3)])); // two a village: north, south
   for (const [x, z] of at) {
     pole(g, 0.13, 0.09, 6.2, 0xa8a090, x, 0, z, { n: 8, top: 0xcfc6b2 });
     cube(g, 1.3, 0.1, 0.1, DARK, x, 5.9, z);
@@ -675,7 +669,7 @@ const wires = (g: THREE.Object3D) => {
     cube(g, 0.05, 0.05, 0.4, GREY, x, 4.4, z + 0.18);
     pool(g, x, DECK + 0.04, z, 2.6);
   }
-  for (const [a, b] of [[0, 1], [1, 2], [2, 3], [1, 5], [4, 5], [5, 6], [6, 7], [0, 4]]) for (const s of [-0.55, 0.55]) cable(g, [at[a][0] + s, 6.15, at[a][1]], [at[b][0] + s, 6.15, at[b][1]], 0.7 + s * 0.1);
+  for (const [a, b] of [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [1, 4], [4, 6], [5, 2], [5, 8]]) for (const s of [-0.55, 0.55]) cable(g, [at[a][0] + s, 6.15, at[a][1]], [at[b][0] + s, 6.15, at[b][1]], 1.1 + s * 0.1);
   for (const b of TITI) for (const s of [-1, 1]) string(g, [b.x + s * 0.6, 3.0, b.z - b.d / 2 + 1.5], [b.x + s * 0.6, 3.0, b.z + b.d / 2 - 1.5], 0.35);
   for (const b of TITI) for (const s of [-1, 1]) for (const e of [-1, 1]) pole(g, 0.04, 0.035, 1.35, 0xd9c49a, b.x + s * 0.6, 1.7, b.z + e * (b.d / 2 - 1.5), { n: 5 });
 };
@@ -782,7 +776,7 @@ const town = (g: THREE.Object3D) => {
     cube(g, 0.38, 0.9, 1.5, 0x5f6f48, LAND_X - 0.12, -0.72, z);
   }
   cube(g, 0.5, 0.14, D, MARBLE, LAND_X - 0.22, WHARF - 0.06, 0);
-  const stands = TAMBING.filter((t) => t.village < 0);
+  const stands = TAMBING.filter((t) => t.place === TOWN);
   const free = (z: number, r: number) => stands.every((t) => Math.abs(t.z - z) > r);
   for (let z = -HALF_D; z <= HALF_D; z += 1.75) {
     if (!free(z + 0.87, 2.4)) continue;
@@ -803,8 +797,8 @@ const town = (g: THREE.Object3D) => {
     for (let i = 0; i < 6; i++) cube(g, 0.03, 0.24, 0.24, 0x2f4a6a, x + 1.81, WHARF + 2.18, t.z - 0.95 + i * 0.38);
     pool(g, x, WHARF + 0.04, t.z, 2.8);
   }
-  for (const z of [-43, -34, -25, -16, -5, 5, 15.5, 25]) lampPost(g, LAND_X - 0.95, z);
-  for (const [a, b] of [[-5, 5], [15.5, 25], [-25, -16], [-34, -25], [-43, -34]]) string(g, [LAND_X - 0.95, WHARF + 3.3, a], [LAND_X - 0.95, WHARF + 3.3, b], 0.5);
+  for (const z of [-43, -34, -25, -12, -5, 5, 19, 28, 36]) lampPost(g, LAND_X - 0.95, z);
+  for (const [a, b] of [[-5, 5], [19, 28], [28, 36], [-34, -25], [-43, -34]]) string(g, [LAND_X - 0.95, WHARF + 3.3, a], [LAND_X - 0.95, WHARF + 3.3, b], 0.5);
   const seat = (x: number, z: number, ry: number, k: number) => {
     const p = new THREE.Group();
     p.position.set(x, WHARF, z);
@@ -813,9 +807,9 @@ const town = (g: THREE.Object3D) => {
     g.add(p);
   };
   seat(LAND_X - 3.1, 1.8, 0, 3);
-  seat(LAND_X - 3.1, 19.5, 0, 4);
-  [[-2.1, -2.6, 0xe05a4a], [-3.5, -4.6, 0x4f9a6a], [-2.0, 23, 0xe0a03a], [-3.4, 25.5, 0x4f86b8], [-2.2, -14.6, 0xe05a4a]].forEach(([x, z, c]) => parasol(g, LAND_X + x, z, c));
-  for (const z of [-19.5, -7, 13.8, 6.4]) { // benches that look at the river
+  seat(LAND_X - 3.1, 22.5, 0, 4);
+  [[-2.1, -2.6, 0xe05a4a], [-3.5, -4.6, 0x4f9a6a], [-2.0, 26, 0xe0a03a], [-3.4, 29, 0x4f86b8], [-2.2, -10.4, 0xe05a4a], [-2.4, -30, 0x4f9a6a], [-2.2, 33, 0xe05a4a]].forEach(([x, z, c]) => parasol(g, LAND_X + x, z, c));
+  for (const z of [-22.5, -7, 10.4, 6.4]) { // benches that look at the river
     cube(g, 0.45, 0.07, 1.5, 0xb98552, LAND_X - 1.5, WHARF + 0.4, z, { m: WOOD });
     cube(g, 0.07, 0.45, 1.5, 0xb98552, LAND_X - 1.75, WHARF + 0.5, z, { m: WOOD });
     for (const s of [-0.6, 0.6]) cube(g, 0.4, 0.4, 0.08, 0x2f5a5a, LAND_X - 1.55, WHARF, z + s);
@@ -912,32 +906,19 @@ const shades = (g: THREE.Group, seed: number) => {
 };
 const farBank = (root: THREE.Object3D, set: THREE.Object3D) => {
   const r = rng(2026);
-  flat(set, 60, FD + 80, 0x4f6a3a, BANK_X + 31.5, 0.35, 0);
-  for (let z = -HALF_D - 16; z < HALF_D + 14; z += 1.7) lump(set, 1.35 + r() * 0.5, 0x5a4a36, 0x8a7a52, BANK_X + 1.5 + r() * 0.5, -0.25, z, [1, 0.45, 1.1], V, 1); // the mud
+  const lean = Math.atan(BANK_K); // the bank slants: it runs along the edge of what the camera sees
+  cube(set, 60, 0.3, FD + 90, 0x4f6a3a, bankX(0) + 31.5 * Math.cos(lean), 0.05, 31.5 * Math.sin(lean), { rot: [0, -lean, 0] });
+  for (let z = -HALF_D - 16; z < HALF_D + 14; z += 1.7) lump(set, 1.35 + r() * 0.5, 0x5a4a36, 0x8a7a52, bankX(z) + 1.5 + r() * 0.5, -0.25, z, [1, 0.45, 1.1], V, 1); // the mud
   const at: THREE.Matrix4[][] = [[], [], [], []];
   for (let z = -HALF_D - 14; z < HALF_D + 10; z += 1.9) {
     const k = Math.round(z / 1.9);
-    if (k % 3) at[0].push(put(BANK_X + 2.2 + r() * 1.1, z + r() * 0.8, r() * 6.3, 0.95 + r() * 0.35));
-    else at[1].push(put(BANK_X + 1.3 + r() * 0.5, z, r() * 6.3, 0.85 + r() * 0.35, 0.05));
-    for (let i = 0; i < 6; i++) at[i % 3 === 0 ? 1 : 2].push(put(BANK_X + 5.2 + i * 3 + r() * 1.6, z + r() * 1.6, r() * 6.3, 0.85 + r() * 0.45, 0.2));
-    for (let i = 0; i < 2; i++) at[3].push(put(BANK_X + 1.2 + r() * 1.6, z + r() * 1.7, r() * 6, 0.7 + r() * 0.5, 0.2));
+    if (k % 3) at[0].push(put(bankX(z) + 2.2 + r() * 1.1, z + r() * 0.8, r() * 6.3, 0.95 + r() * 0.35));
+    else at[1].push(put(bankX(z) + 1.3 + r() * 0.5, z, r() * 6.3, 0.85 + r() * 0.35, 0.05));
+    for (let i = 0; i < 6; i++) at[i % 3 === 0 ? 1 : 2].push(put(bankX(z) + 5.2 + i * 3 + r() * 1.6, z + r() * 1.6, r() * 6.3, 0.85 + r() * 0.45, 0.2));
+    for (let i = 0; i < 2; i++) at[3].push(put(bankX(z) + 1.2 + r() * 1.6, z + r() * 1.7, r() * 6, 0.7 + r() * 0.5, 0.2));
   }
   [bakau, nipah, pokok, fern].forEach((make, i) => root.add(shades(copies(make(), at[i], i < 2), i + 5)));
-  for (const [z, x, y] of [[-20.5, 1.7, 4.2], [-19.2, 2.2, 4.4], [5.4, 1.8, 4.3], [21.5, 1.9, 4.2]]) monkey(set, BANK_X + x, y, z, -1.5 + r() * 0.8);
-};
-
-/** More Kampong Ayer upstream, past the edge of the field: houses on their own decks, joined by a titian. */
-const upstream = (g: THREE.Object3D) => {
-  cube(g, 40, 0.14, 1.2, 0xb99468, 26, DECK - 0.14, -HALF_D - 4.4, { m: WOOD });
-  rail(g, 6, 46, DECK, -HALF_D - 3.85, WHITE);
-  [8.5, 15.5, 22.6, 31, 38.4, 45].forEach((x, i) => {
-    const p = new THREE.Group();
-    p.position.set(x, DECK, -HALF_D - 7.6 - (i % 2) * 0.8);
-    rumah(p, 5, 4.2, i + 21);
-    cube(p, 6, 0.14, 6, 0xa8845f, 0, -0.14, 0, { m: WOOD });
-    g.add(p);
-    for (const dx of [-2.8, -1, 1, 2.8]) pole(g, 0.14, 0.12, 1.8, 0x33392c, x + dx, -0.85, -HALF_D - 3.9, { n: 8, top: 0x96806a });
-  });
+  for (const [z, x, y] of [[-20.5, 1.7, 4.2], [-19.2, 2.2, 4.4], [5.4, 1.8, 4.3], [21.5, 1.9, 4.2]]) monkey(set, bankX(z) + x, y, z, -1.5 + r() * 0.8);
 };
 
 const VILLAGERS: Look[] = [
@@ -946,22 +927,24 @@ const VILLAGERS: Look[] = [
 ];
 const people = (g: THREE.Object3D) => {
   const lean = (b: Buddy) => ((b.armL.rotation.x = b.armR.rotation.x = -0.75), (b.foreL.rotation.x = b.foreR.rotation.x = -0.8), (b.chest.rotation.x = 0.2));
-  angler(g, LAND_X - 0.5, WHARF, -13.4, Math.PI / 2, VILLAGERS[1]);
-  angler(g, LAND_X - 0.5, WHARF, 16.8, Math.PI / 2, VILLAGERS[4]);
-  angler(g, 11.6, DECK, 6.6, Math.PI, VILLAGERS[2]);
-  angler(g, 36, DECK, 22.9, 0, VILLAGERS[5]);
-  angler(g, 37.9, DECK, -14.8, Math.PI / 2, VILLAGERS[0]);
+  angler(g, LAND_X - 0.5, WHARF, -13.2, Math.PI / 2, VILLAGERS[1]);
+  angler(g, LAND_X - 0.5, WHARF, 19.6, Math.PI / 2, VILLAGERS[4]);
+  // some at the water's edge, on the end of a deck away from its titi
+  const [sik, ked, , tam, per] = VILLAGES.map((v) => v.decks);
+  angler(g, sik[0].x + 2.6, DECK, sik[0].z - 2.9, Math.PI, VILLAGERS[2]);
+  angler(g, per[1].x - 3.2, DECK, per[1].z + 2.9, 0, VILLAGERS[5]);
+  angler(g, tam[0].x - 3.9, DECK, tam[0].z + 2.2, -Math.PI / 2, VILLAGERS[0]);
   person(g, LAND_X - 2.4, WHARF, 2.9, -1.4, VILLAGERS[3], lean); // buying at the stall
-  person(g, LAND_X - 2.3, WHARF, 20.4, -1.7, VILLAGERS[5], lean);
+  person(g, LAND_X - 2.3, WHARF, 23.4, -1.7, VILLAGERS[5], lean);
   person(g, LAND_X - 4.1, WHARF, 1.5, Math.PI / 2, VILLAGERS[1]);
-  person(g, LAND_X - 4.1, WHARF, 19.2, Math.PI / 2, VILLAGERS[2]);
+  person(g, LAND_X - 4.1, WHARF, 22.2, Math.PI / 2, VILLAGERS[2]);
   const onBench = (b: Buddy) => sit(b, 0.5);
   person(g, LAND_X - 1.5, WHARF, -7.3, Math.PI / 2, VILLAGERS[0], onBench);
   person(g, LAND_X - 1.5, WHARF, -6.7, Math.PI / 2, VILLAGERS[4], onBench);
   person(g, LAND_X - 1.5, WHARF, 6.2, Math.PI / 2, VILLAGERS[3], onBench);
-  cat(g, 11.2, DECK, -12.4, 0xd98a3a);
-  cat(g, 37.3, DECK, 1.4, 0x3a3438);
-  cat(g, LAND_X - 1.5, WHARF + 0.46, 14.2, 0xe6d8c0);
+  cat(g, ked[1].x + 2.4, DECK, ked[1].z - 1.9, 0xd98a3a);
+  cat(g, tam[1].x - 2.4, DECK, tam[1].z + 1.9, 0x3a3438);
+  cat(g, LAND_X - 1.5, WHARF + 0.46, 10.4, 0xe6d8c0);
 };
 
 let built: ReturnType<typeof build> | undefined;
@@ -979,23 +962,22 @@ function build() {
   TAMBING.forEach((t) => pier(set, t));
   TITI.forEach((b) => titi(set, b));
   wires(set);
-  upstream(set);
   farBank(root, set);
   people(set);
   root.add(bake(set), piles());
-  root.add(copies(hibiscus(), [-22.5, -11.8, 8, 12.2, 27].map((z, i) => put(LAND_X - 4.1, z, i, 1.05, WHARF)))); // the promenade's planting
+  root.add(copies(hibiscus(), [-26, -11.8, 8, 11.4, 31].map((z, i) => put(LAND_X - 4.1, z, i, 1.05, WHARF)))); // the promenade's planting
   // the town's trees, north of the mosque and behind the shops
   const r = rng(63);
   const shade: THREE.Matrix4[] = [];
   for (let i = 0; i < 46; i++) {
-    const [x, z] = [LAND_X - 13 - r() * 34, -HALF_D - 26 + r() * 25];
-    if (z > -26.5 && x > -66) continue;
+    const [x, z] = [LAND_X - 13 - r() * 34, -54 + r() * 25];
+    if (z > -26.5 && x > LAND_X - 26) continue;
     shade.push(put(x, z, r() * 6.3, 0.62 + r() * 0.35, WHARF));
   }
   for (let i = 0; i < 9; i++) shade.push(put(LAND_X - 19.5 - r() * 3, -4 + i * 5.2, r() * 6, 0.6 + r() * 0.25, WHARF));
   root.add(shades(copies(pokok(), shade), 8));
-  root.add(copies(banana(), [[-59, -8.6], [-58.4, 1], [-59, 13]].map(([x, z], i) => put(x, z, i * 2, 1.2, WHARF))));
-  const standing: [number, number, number][] = [[BANK_X + 0.6, 0.2, -9], [BANK_X + 0.7, 0.2, 12], [BANK_X + 0.5, 0.2, 13.4], [17.95, DECK + 0.78, -16.8], [30.05, DECK + 0.78, 14.6]];
+  root.add(copies(banana(), [[-19, -8.6], [-18.4, 1], [-19, 13]].map(([x, z], i) => put(LAND_X + x, z, i * 2, 1.2, WHARF))));
+  const standing: [number, number, number][] = [[bankX(-9) + 0.6, 0.2, -9], [bankX(12) + 0.7, 0.2, 12], [bankX(13.4) + 0.5, 0.2, 13.4], ...[VILLAGES[0].decks[1], VILLAGES[3].decks[0]].map((d): [number, number, number] => [d.x - d.side * 3.92, DECK + 0.78, d.z + 2])];
   root.add(copies(egret(), standing.map(([x, y, z], i) => put(x, z, i * 2 - 1, 1.25, y))));
   // a flight of egrets that crosses the river now and then
   const flight = copies(egret(true), Array.from({ length: 5 }, () => put(0, -200)));
@@ -1048,7 +1030,7 @@ function build() {
       for (const c of flight.children as THREE.InstancedMesh[]) {
         for (let i = 0; i < 5; i++) {
           const k = Math.abs(i - 2);
-          c.setMatrixAt(i, m.compose(new THREE.Vector3(62 - u * 130 + k * 1.7, 9 + Math.sin(t * 1.3 + i) * 0.3, -14 + u * 20 + (i - 2) * 1.6), q.setFromEuler(e.set(0, -1.72, Math.sin(t * 5 + i) * 0.12)), new THREE.Vector3(1.7, 1.7 * (1 + 0.8 * Math.sin(t * 7 + i * 1.3)), 1.7)));
+          c.setMatrixAt(i, m.compose(new THREE.Vector3(74 - u * 150 + k * 1.7, 9 + Math.sin(t * 1.3 + i) * 0.3, -14 + u * 20 + (i - 2) * 1.6), q.setFromEuler(e.set(0, -1.72, Math.sin(t * 5 + i) * 0.12)), new THREE.Vector3(1.7, 1.7 * (1 + 0.8 * Math.sin(t * 7 + i * 1.3)), 1.7)));
         }
         c.instanceMatrix.needsUpdate = true;
         c.visible = u < 1;

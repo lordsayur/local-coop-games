@@ -133,8 +133,8 @@ export const Golden: Story = {
     expect(lcg().state(A)).toBe("walk"); // up on their feet, holding it high
     expect(left - lcg().left()).toBeLessThan(0.5);
     await until(() => expect(lcg().show()).toBe(""), { timeout: SLOW });
-    lcg().teleport(A, pen.x + 3.4, pen.z);
-    a.stick(0, -1, 0);
+    lcg().teleport(A, pen.x + pen.s * 3.4, pen.z);
+    a.stick(0, -pen.s, 0);
     await until(() => expect(lcg().score()[0]).toBe(3), { timeout: SLOW });
     a.rest(0);
     expect(noteText(a)).toBe("Golden! +3");
@@ -142,8 +142,8 @@ export const Golden: Story = {
     const roost = penSlot(0, 0);
     await until(() => expect(Math.hypot(gold()!.x - roost.x, gold()!.z - roost.z)).toBeLessThan(0.1), { timeout: SLOW });
     const h = gold()!;
-    lcg().teleport(B, h.x + 4.05, Math.min(pen.z + 0.5, Math.max(pen.z - 0.5, h.z)));
-    lcg().face(B, -Math.PI / 2);
+    lcg().teleport(B, h.x + pen.s * 4.05, Math.min(pen.z + 0.5, Math.max(pen.z - 0.5, h.z)));
+    lcg().face(B, (-pen.s * Math.PI) / 2);
     await b.tap("Pounce"); // ...and is raided
     await until(() => expect(lcg().score()[0]).toBe(0), { timeout: SLOW });
     const pill = () => canvasElement.querySelector(".hud .team")!.classList.contains("behind");
@@ -236,7 +236,7 @@ export const Props: Story = {
     lcg().teleport(A, k.x, k.z); // solid again: nobody stands in it
     await until(() => expect(Math.hypot(lcg().pos(A)[0] - k.x, lcg().pos(A)[2] - k.z)).toBeGreaterThan(k.r + 0.35), { timeout: SLOW });
     const pen = PENS[0];
-    await grab(pen.x + 6.5, pen.z, -Math.PI / 2); // thrown into the coop: out it comes
+    await grab(pen.x + pen.s * 6.5, pen.z, (-pen.s * Math.PI) / 2); // thrown into the coop: out it comes
     await a.tap("Pounce");
     await until(() => expect(lcg().props()[0].state).toBe("rest"), { timeout: SLOW });
     expect(inPen(lcg().props()[0].x, lcg().props()[0].z)).toBe(-1);
@@ -296,7 +296,7 @@ export const Playthrough: Story = {
     await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 }); // the street loads on demand
     const A = a.player.id;
     const B = b.player.id;
-    const pen = PENS[0]; // team 0's coop (A is seat 0), gate toward +x
+    const pen = PENS[0]; // team 0's coop (A is seat 0), gate toward its own yard
     // a patch of dry, open ground in A's yard for a 4 m run east; the field is random, so if none is left, the story sweeps the way clear
     const open = () => {
       const f = lcg().field();
@@ -340,8 +340,8 @@ export const Playthrough: Story = {
     });
 
     await step("carry it into the coop: locked in, one point", async () => {
-      lcg().teleport(A, pen.x + 3.4, pen.z);
-      a.stick(0, -1, 0); // west, through the gate
+      lcg().teleport(A, pen.x + pen.s * 3.4, pen.z);
+      a.stick(0, -pen.s, 0); // toward the road, through the gate
       await until(() => expect(lcg().score()[0]).toBe(1), { timeout: SLOW });
       a.rest(0);
       expect(lcg().hens()[0].state).toBe("pen");
@@ -407,8 +407,8 @@ export const Playthrough: Story = {
 
     await step("throw a chicken over the fence into the coop", async () => {
       lcg().give(A, 1);
-      lcg().teleport(A, pen.x + 4.4, pen.z);
-      lcg().face(A, -Math.PI / 2); // west, at the coop
+      lcg().teleport(A, pen.x + pen.s * 4.4, pen.z);
+      lcg().face(A, (-pen.s * Math.PI) / 2); // at the coop
       await a.tap("Pounce"); // holding a chicken, the same button throws it
       await until(() => expect(lcg().score()[0]).toBe(2), { timeout: SLOW });
     });
@@ -417,19 +417,19 @@ export const Playthrough: Story = {
       lcg().warp(5); // the two in A's coop settle down
       const h = lcg().hens().find((c) => c.state === "pen" && c.team === 0)!;
       const z = Math.min(pen.z + 0.5, Math.max(pen.z - 0.5, h.z)); // through the gate gap
-      lcg().teleport(B, h.x + 4.05, z);
-      lcg().face(B, -Math.PI / 2);
+      lcg().teleport(B, h.x + pen.s * 4.05, z);
+      lcg().face(B, (-pen.s * Math.PI) / 2);
       const before = lcg().score()[0];
       await b.tap("Pounce");
       await until(() => expect(lcg().score()[0]).toBe(before - 1), { timeout: SLOW });
       await until(() => expect(lcg().state(B)).toBe("walk"), { timeout: SLOW });
       const hs = lcg().hens();
-      const gate = (c: { x: number; z: number }) => Math.hypot(c.x - pen.x - 3, c.z - pen.z);
+      const gate = (c: { x: number; z: number }) => Math.hypot(c.x - pen.x - pen.s * 3, c.z - pen.z);
       const out = hs.reduce((best, c, i) => (c.state === "loose" && (best < 0 || gate(c) < gate(hs[best])) ? i : best), -1); // the one that flew out
       expect(gate(hs[out])).toBeLessThan(5); // out by the gate (it may run a little)
       lcg().give(A, out); // A takes it home again
-      lcg().teleport(A, pen.x + 3.4, pen.z);
-      a.stick(0, -1, 0);
+      lcg().teleport(A, pen.x + pen.s * 3.4, pen.z);
+      a.stick(0, -pen.s, 0);
       await until(() => expect(lcg().score()[0]).toBe(before), { timeout: SLOW });
       a.rest(0);
     });

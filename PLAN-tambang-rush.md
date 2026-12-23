@@ -1,5 +1,7 @@
 # Plan: 4th game — water taxi race (Tambang Rush)
 
+> The plan as first agreed (2026-12-20). Changed since: no AI taxis, a Brake button, a smaller ship, villages of two decks spread over the whole river, and customers ask for a village (either tambing). The game as it is now: AGENTS.md.
+
 Status: v3, all owner answers 2026-12-20 folded in, ready to build, nothing built. Numbers are first guesses to tune at playtest.
 
 Decided: name **Tambang Rush** (id `tambang-rush`) · buttons **Boost + Hon** · **2 seats, extra-bench power-up to 4** · **5 villages, low titi** · **lots of rubbish** ·

@@ -3,7 +3,8 @@
  * Top view: x to the right, z toward the camera. A road runs along z in the middle; neighbours live either side:
  * team 0 (west) and team 1 (east), four a side. The east side is the west side turned half way round, so the game is fair:
  * the props, the random ground (`makeField`) and where the chickens start (`henSpawns`) all are.
- * The field is the whole screen: the camera frames exactly this rectangle.
+ * The camera is the only boundary: you can go wherever it shows (`view`). It always frames at least this rectangle, where
+ * the yards are; the ground past it (`WILD`) is the same for both teams too, mirrored left to right.
  */
 export const HALF_W = 27;
 export const HALF_D = 20;
@@ -34,10 +35,13 @@ export const GATE = 2;
 /** The hutch against the back wall of a coop: its size, and how far from the coop's centre it stands. */
 export const HUTCH = { w: 1.4, d: 2, off: 1.65 };
 const FENCE = 0.14;
-/** A coop: its centre, and `s`, the side of the gate (+1 = gate toward +x). Team 0 west, team 1 east. */
+/**
+ * A coop: its centre, and `s`, the side of the gate (+1 = gate toward +x). Team 0 west, team 1 east. They stand back to back
+ * across the middle of the road, gates to their own yards: a raider has to go all the way round.
+ */
 export const PENS = [
-  { x: -10.5, z: -12.5, s: 1 },
-  { x: 10.5, z: 12.5, s: -1 },
+  { x: -6.6, z: 0, s: -1 },
+  { x: 6.6, z: 0, s: 1 },
 ] as const;
 
 /** Where a chicken counts as "in the coop" (inside the fence, behind the gate posts). */
@@ -79,7 +83,17 @@ export const HOUSES = [HOUSE, turn(HOUSE)];
 export const PARKED_CARS = [PARKED, turn(PARKED)];
 export const KAPCAIS = [KAPCAI, turn(KAPCAI)];
 export const STALLS = [STALL, turn(STALL)];
-export const BOXES: Box[] = [...HOUSES, STAIRS, turn(STAIRS), ...PARKED_CARS, ...KAPCAIS, ...STALLS, ...penBoxes(0), ...penBoxes(1)];
+/** Odd lengths of old fence, `n` pieces of FENCE_LEN each: something to dodge round and to corner a chicken against, never a wall round the place. */
+export const FENCE_LEN = 1.9;
+const RUNS = [
+  { x: -4.7, z: -15.8, n: 2, along: "z" }, // by the road, north
+  { x: -12.5, z: 18.3, n: 2, along: "x" }, // behind the vegetables
+  { x: -28.2, z: -7.5, n: 3, along: "z" }, // what is left of the one that went round the land
+  { x: -10.6, z: -15.6, n: 2, along: "x" },
+];
+export const FENCES = [...RUNS, ...RUNS.map(turn)];
+const fenceBox = (f: (typeof FENCES)[number]): Box => ({ x: f.x, z: f.z, w: f.along === "x" ? f.n * FENCE_LEN : FENCE, d: f.along === "x" ? FENCE : f.n * FENCE_LEN });
+export const BOXES: Box[] = [...HOUSES, STAIRS, turn(STAIRS), ...PARKED_CARS, ...KAPCAIS, ...STALLS, ...FENCES.map(fenceBox), ...penBoxes(0), ...penBoxes(1)];
 
 /** The balai of each side: an open hut on four posts (the posts are in DISCS; you walk under the roof). */
 export const BALAI = [{ x: -21, z: 8.5 }, { x: 21, z: -8.5 }];
@@ -92,20 +106,20 @@ export const POLE_Z = [-13, 0, 13];
 export const PLOTS = [{ x: -12.5, z: 16.4, w: 5, d: 2.6 }, { x: 12.5, z: -16.4, w: 5, d: 2.6 }];
 
 const many = (kind: Prop, r: number, at: [number, number][]): Disc[] => at.map(([x, z]) => ({ kind, x, z, r }));
-// West side. Kept open on purpose: the spawn zigzag (x -10 to -7.6, z 0.6-6.3), the run in front of it, and the middle of the yard (x -15 to -7, z 6-11).
+// West side. Kept open on purpose: the ground in front of the coop's gate, where the team starts (x -15.5 to -9, z -4 to 4), and the middle of the yard (x -15 to -7, z 6-11).
 // The tall things stand where the east house (their twins' neighbour, seen from the camera) would hide a chicken anyway.
 const SIDE: Disc[] = [
   ...many("tree", 0.38, [[-14.6, -7], [-14.8, -17.5], [-6.3, -5.6], [-25.3, 3.6], [-15.9, 13.3], [-7.2, 15.6], [-25.2, -18.3]]), // coconut palms
   ...many("rambutan", 0.36, [[-20.6, 18], [-18.9, -18]]),
   ...many("banana", 0.5, [[-23.7, -6.4], [-21.8, -3.4], [-25.9, 0.2], [-25.6, 15.8]]),
   ...many("papaya", 0.18, [[-17.3, -8], [-8.4, 12.7]]),
-  ...many("crate", 0.5, [[-6.6, -1.8], [-6.6, -2.8], [-5.8, -2.3], [-17.4, -15.2]]),
-  ...many("barrel", 0.42, [[-11.7, -1.6], [-10.8, -1], [-14, -10.4]]),
+  ...many("crate", 0.5, [[-9.8, -11.2], [-9.8, -12.2], [-9, -11.7], [-17.4, -15.2]]),
+  ...many("barrel", 0.42, [[-11.9, -6], [-11, -5.4], [-14, -10.4]]),
   ...many("jar", 0.4, [[-17.5, -10.4], [-16.9, 15.6]]),
   ...many("well", 0.8, [[-18.6, 14.6]]),
   ...many("bush", 0.55, [[-26.2, -4.6], [-26.2, 6.6], [-23.6, 12.7], [-10.4, 19], [-4.8, 18.6], [-11.4, -18.8], [-5.4, -18], [-16.6, 18.9], [-26.2, 11.2], [-22.2, -19]]),
   ...many("post", 0.12, [[-24, 1.6], [-18.6, 1.6]]), // the clothesline
-  ...many("lantern", 0.2, [[-7.9, -10.8], [-7.9, -14.2]]), // the coop gate
+  ...many("lantern", 0.2, [[-9.2, -1.7], [-9.2, 1.7]]), // the coop gate
   ...many("pole", 0.17, POLE_Z.map((z) => [-POLE_X, z])),
   ...POSTS,
 ];
@@ -117,8 +131,23 @@ const PROPS_AT = PROPS.map((d) => [d.x, d.z]);
 export const resetProps = () => PROPS.forEach((d, i) => ([d.x, d.z] = PROPS_AT[i]));
 /** The clothesline of each side: the posts are in DISCS. */
 export const LINES = [{ x0: -24, x1: -18.6, z: 1.6 }, { x0: 24, x1: 18.6, z: -1.6 }];
-/** Where each team starts: a zigzag by its own side of the road, far enough apart to read the names. */
-export const spawn = (team: number, k: number) => ({ x: (team ? 1 : -1) * (k % 2 ? 10 : 7.6), z: (team ? -1 : 1) * (0.6 + 1.9 * (k % 4)) });
+/** Where each team starts: a zigzag in front of its own coop, far enough apart to read the names. */
+export const spawn = (team: number, k: number) => ({ x: (team ? 1 : -1) * (k % 2 ? 13.9 : 11.5), z: (team ? -1 : 1) * (-2.85 + 1.9 * (k % 4)) });
+
+/**
+ * The ground the camera shows, and so the ground you can stand on: wide (half width `w0`) at the far edge `z0`, narrow
+ * (`w1`) at the near edge `z1`. The host works it out from the real screen; until then it is a 16:9 one.
+ */
+export const view = { z0: -19.9, w0: 37.5, z1: 21.8, w1: 26.5 };
+/** Half the width of the ground on screen at `z`. */
+export const edge = (z: number) => view.w1 + ((view.w0 - view.w1) * (view.z1 - z)) / (view.z1 - view.z0);
+const RIM = 0.5;
+/** The edge of the screen stops everyone and everything. */
+export const keepIn = (p: { x: number; z: number }) => {
+  p.z = Math.max(view.z0, Math.min(view.z1 - RIM, p.z)); // z0 already leaves room for a head
+  const w = edge(p.z) - RIM;
+  p.x = Math.max(-w, Math.min(w, p.x));
+};
 
 /** Circle against boxes and discs: moves `p` out and returns the first thing it pushed against. */
 export function walls(p: { x: number; z: number }, r: number): Box | Disc | undefined {
@@ -143,8 +172,7 @@ export function walls(p: { x: number; z: number }, r: number): Box | Disc | unde
     if (d < 1e-6) p.x += r + o.r;
     else (p.x += (dx / d) * (r + o.r - d)), (p.z += (dz / d) * (r + o.r - d));
   }
-  p.x = Math.max(-HALF_W + 0.5, Math.min(HALF_W - 0.5, p.x));
-  p.z = Math.max(-HALF_D + 0.5, Math.min(HALF_D - 0.5, p.z));
+  keepIn(p);
   return hit;
 }
 
@@ -181,13 +209,31 @@ export const rng = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
+/**
+ * What grows past the yards, as far out as any screen shows: spaced so you can run between, and solid like everything else.
+ * The camera sees equally much of it on both sides, so it is mirrored left to right (the yards are turned half way round).
+ */
+export const WILD: Disc[] = [];
+{
+  const r = rng(12);
+  for (let i = 0; i < 5000 && WILD.length < 170; i++) {
+    const [x, z, k] = [-(5.8 + r() * 38), (r() * 2 - 1) * 27, r()];
+    if (-x > 38 - 0.3 * z) continue; // past the edge of even a very wide screen
+    if ((x > -HALF_W - 0.6 && Math.abs(z) < HALF_D + 2) || (z > 12 && k > 0.55)) continue; // not in the yards, and nothing tall right in front of the camera
+    const [kind, rad] = ([["bush", 0.55, 0.3], ["banana", 0.5, 0.5], ["papaya", 0.18, 0.62], ["rambutan", 0.36, 0.76], ["tree", 0.38, 1]] as const).find((o) => k <= o[2])!;
+    if (!clear(x, z, rad + 1.7) || WILD.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + rad + 1.9)) continue;
+    WILD.push({ kind, x, z, r: rad }, { kind, x: -x, z, r: rad });
+  }
+  DISCS.push(...WILD);
+}
+
 /** Rocks this big or bigger trip you; smaller ones are only pebbles to look at. */
 export const BOULDER = 0.45;
 
 /** Is (x, z) a fair place for something random on the west side: off the road, clear of solids, coops and the spawn rows? */
 const yard = (x: number, z: number, r: number, m: number) =>
   x < -(ROAD + r + 0.3) && x > -(HALF_W - 0.4 - r) && Math.abs(z) < HALF_D - 0.4 - r && clear(x, z, m) && inPen(x, z, 1.8 + r) < 0 &&
-  !(x < -6 && x > -11.2 && z > -0.8 && z < 7.6);
+  !(x < -8.5 && x > -15.8 && Math.abs(z) < 4.2);
 
 /** The random ground of one round. Only the west half is random: the east half is it turned round, so both teams get the same ground. */
 export function makeField(seed: number): Field {
@@ -219,7 +265,7 @@ export function henSpawns(seed: number): { x: number; z: number }[] {
   for (let i = 0; west.length < HENS_A_SIDE && i < 6000; i++) {
     const x = -(3.2 + rnd() * (HALF_W - 5.2));
     const z = (rnd() * 2 - 1) * (HALF_D - 1.5);
-    if (!yard(x, z, 0.3, 0.8) || Math.hypot(x + Math.min(10, Math.max(7.6, -x)), z - Math.min(6.3, Math.max(0.6, z))) < 3 || west.some((h) => Math.hypot(h.x - x, h.z - z) < 2.2)) continue;
+    if (!yard(x, z, 0.3, 0.8) || Math.hypot(x + Math.min(13.9, Math.max(11.5, -x)), z - Math.min(2.85, Math.max(-2.85, z))) < 3 || west.some((h) => Math.hypot(h.x - x, h.z - z) < 2.2)) continue;
     west.push({ x, z });
   }
   return [...west, ...west.map(turn), { x: 0, z: 0 }]; // between the two lanes: cars never touch x = 0

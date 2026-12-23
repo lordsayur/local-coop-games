@@ -6,21 +6,21 @@ import { seeThrough } from "../kit/hud";
 import { Particles } from "../kit/particles";
 import { sfx } from "../kit/sfx";
 import { roundHour, stage } from "../kit/stage";
-import { tag, type Tag } from "../kit/tag";
+import { card, tag, type Card, type Tag } from "../kit/tag";
 import type { Player, Room } from "../net";
 import { TEAM_COLORS, TEAM_NAMES, lamps } from "./ayam-art";
 import type { Cleanup, Finish, Options } from "./index";
 import { BOW_Z, DRIVER_Z, PIER_Y, SEAT_AT, boat as makeBoat, crate as makeCrate, junkParts, scenery, ship as makeShip, water } from "./tambang-art";
 import {
-  AI_STOPS, BANK_X, BENCH_SEATS, BIG, BOOST, HALF_D, HALF_W, HULL_R, JUNK_R, LAND_X, LANE_X, RIVER_X1, SEATS, SHIP, TAMBING, TITI_SLOW, VMAX, WAKE_FAST, WAKE_LIFE,
-  berthAt, destination, end, fare, flow, hullWalls, inBox, inWake, junkKind, junkX, nearestTambing, push, shipBox, shipGone, shipStart, steer, titiAt,
+  BENCH_SEATS, BIG, BOOST, HALF_D, HALF_W, HULL_R, JUNK_R, LAND_X, LANE_X, PLACES, SEATS, SHIP, TAMBING, TITI_SLOW, VMAX, WAKE_FAST, WAKE_LIFE,
+  bankX, berthAt, clear, destination, end, fare, flow, hullWalls, inBox, inWake, junkKind, junkX, nearestTambing, push, shipBox, shipGone, shipStart, steer, titiAt,
   type Hull, type Junk,
 } from "./tambang-map";
 
 const ROUND = 180;
 const SEAT = 0.6; // a passenger's hips over the waterline
 const TALL = 1.3; // people are drawn this much over life size: the river is 100 m wide on the screen
-const TILT = 0.72; // low enough to see walls, verandas and faces; a house hides little water behind it
+const TILTS = [0.5, 0.85]; // how far the camera may lean, from the vertical, to make the river fit the screen's shape: low enough to see walls and faces
 const FOV = 30;
 const DOCK_V = 1.5; // slower than this beside a tambing (or a swimmer) and you stop for them...
 const DOCK_T = 0.4; // ...for this long
@@ -31,8 +31,7 @@ const BOOST_T = 1;
 const BOOST_CD = 5;
 const HON_CD = 3;
 const HIT = 3; // m/s closing speed: a bump this hard throws the passengers of the boat that got hit
-const JUNK_N = 46;
-const AI_N = 3;
+const JUNK_N = 60;
 const SHIRTS = [0xf2727a, 0x5fd6a4, 0xffd661, 0x7fb8d8, 0xc9b6f2, 0xfff3df, 0xff9f43, 0xa8e06a];
 const SPLASH = ["Byur!", "Splash!", "Alamak!", "Adoi!"];
 
@@ -42,12 +41,12 @@ interface Boat {
   bench2: THREE.Object3D;
   driver: Buddy;
   ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
-  who?: Player; // none for an AI taxi
-  ai?: { to: number; wait: number; swerve: number };
+  who: Player;
   team: number;
   color: number; // what the bow and the ring say
   ix: number;
   iz: number;
+  brake: boolean; // held
   wantBoost: number;
   wantHon: number;
   boost: number;
@@ -66,16 +65,17 @@ interface Boat {
   trips: number;
   dockT: number;
   roll: number;
-  pin: Tag;
+  pin: Tag; // your name, for a moment at the start
   pinT: number;
+  chips: Card; // where your passengers want to go
   told: string;
 }
 interface Cust {
   fig: Buddy;
-  tag: Tag;
+  bubble: Card;
   state: "wait" | "ride" | "fly" | "swim";
   at: number; // the tambing it waits at, or swims to
-  to: number;
+  to: number; // the place it wants to go to: either of its two tambing will do
   fare: number;
   x: number;
   z: number;
@@ -105,6 +105,25 @@ const money = (n: number) => `B$${n.toFixed(2)}`;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 
+// Three kinds of label, told apart by shape, all in the colour and with the mark of the place they are about:
+// a place's own name is a signboard over its roofs, a wish is a white speech bubble, a boat's next stops are pills with an arrow.
+const INK = "#2e2530";
+const paintOf = (place: number) => hex(PLACES[place].color);
+const plate = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, fill: string, line = 12, edge = INK) => {
+  g.beginPath();
+  g.roundRect(x, y, w, h, r);
+  g.fillStyle = fill;
+  g.fill();
+  g.lineWidth = line;
+  g.strokeStyle = edge;
+  g.stroke();
+};
+const write = (g: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, max: number) => {
+  g.font = `900 ${px}px system-ui, sans-serif`;
+  g.fillStyle = INK;
+  g.fillText(text, x, y, max);
+};
+
 /**
  * The river. With no `finish` it is the lobby: drive around, take customers, nothing counts. With `finish` it is a round of
  * 3 minutes; `opts.mode` "teams" splits the boats Biru / Kuning by join order and pools their fares. `finish` is called once at 0:00.
@@ -118,9 +137,9 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   sfx.log.length = 0;
   let gone = false;
   let over = false;
-  let quiet = false; // test hook: no random customers, rubbish, ships, crates or AI
+  let quiet = false; // test hook: no random customers, rubbish, ships or crates
   st.ground.position.y = -3;
-  st.shadowReach(Math.hypot(HALF_W, HALF_D) + 2);
+  st.shadowReach(Math.hypot(60, HALF_D));
   Object.assign(scene.fog as THREE.Fog, { near: 170, far: 420 }); // the long lens stands ~110 m off: no haze over the river
 
   // --- the set ---
@@ -128,24 +147,26 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   const set = scenery(scene);
   const fill = new THREE.HemisphereLight(0xa8c4ff, 0x6a5a48, 0); // the moon on open water: at night logs and swimmers still show
   scene.add(fill);
-  TAMBING.forEach((t) => {
-    const s = tag(1.45);
-    s.set(t.name, hex(tone(t.color).getHex()));
-    s.sprite.position.set(t.pier.x, 0.6, t.pier.z + t.pier.d / 2 + 1.1); // below the pier: customers' tags float above it
+  PLACES.forEach((p, i) => {
+    const s = card(512, 144, 2.5);
+    s.draw(p.name, (g) => {
+      plate(g, 8, 8, 496, 128, 22, paintOf(i));
+      write(g, `${p.mark} ${p.name.toUpperCase()}`, 256, 76, 84, 460);
+    });
+    s.sprite.position.set(...p.sign);
     scene.add(s.sprite);
   });
-  // where your passengers want to go: a ring at the berth, in your colour
+  // each jetty wears its place's mark: whose it is, without the name all over again
+  TAMBING.forEach((t) => {
+    const s = card(128, 128, 1.7);
+    s.draw("mark", (g) => (plate(g, 8, 8, 112, 112, 24, paintOf(t.place)), write(g, PLACES[t.place].mark, 64, 68, 84, 100)));
+    s.sprite.position.set(t.pier.x, 0.6, t.pier.z + t.pier.d / 2 + 1.1); // below the pier: a customer's bubble floats above it
+    scene.add(s.sprite);
+  });
+  // where your passengers want to go: a ring at both berths, in your colour
   const marks = TAMBING.map((t) => {
     const m = new THREE.Mesh(new THREE.RingGeometry(1.8, 2.2, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
     m.position.set(t.x, 0.2, t.z);
-    m.visible = false;
-    scene.add(m);
-    return m;
-  });
-  // a pale pulse at every tambing where someone waits: customers are small from across the room
-  const beacons = TAMBING.map((t) => {
-    const m = new THREE.Mesh(new THREE.CircleGeometry(1.6, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: tone(0xfff3df), transparent: true, depthWrite: false }));
-    m.position.set(t.x, 0.18, t.z);
     m.visible = false;
     scene.add(m);
     return m;
@@ -156,8 +177,8 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       if (gone) return;
       const place = (x: number, z: number, ry = 0, s = 1) => new THREE.Matrix4().makeRotationY(ry).scale(new THREE.Vector3(s, s, s)).setPosition(x, 0.9, z);
       // coconut palms: along the promenade, round the mosque, behind the shops
-      const palms: [number, number][] = [[-44.2, -30], [-44.2, -38], [-44.2, -46], [-50.4, -34], [-50.4, -42], [-44.2, -21.5], [-44.2, -8.6], [-44.2, 7.6], [-44.2, 13.6], [-44.2, 26], [-50.4, -26.4], [-50.6, -9.2], [-63.5, -24], [-64, -14], [-66, -20], [-64, -5], [-62, 6]];
-      scene.add(k.many("tree", palms.map(([x, z], i) => place(x, z, i * 1.7, 1 + (i % 3) * 0.1))));
+      const palms: [number, number][] = [[-4.2, -34], [-4.2, -40], [-4.2, -46], [-10.4, -34], [-10.4, -42], [-4.2, -22], [-4.2, -8.6], [-4.2, 7.6], [-4.2, 18.6], [-4.2, 31], [-4.2, 37], [-10.4, -26.4], [-10.6, -9.2], [-23.5, -24], [-24, -14], [-26, -20], [-24, -5], [-22, 6]]; // x from the wharf's edge
+      scene.add(k.many("tree", palms.map(([x, z], i) => place(LAND_X + x, z, i * 1.7, 1 + (i % 3) * 0.1))));
     })
     .catch((e) => console.error("kit failed to load", e));
 
@@ -181,9 +202,9 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   const boats: Boat[] = [];
   const byId = new Map<string, Boat>();
   const ringGeo = new THREE.RingGeometry(3.05, 3.4, 48).rotateX(-Math.PI / 2);
-  const addBoat = (x: number, z: number, h: number, color: number, stripe: number, who?: Player, team = -1): Boat => {
-    const { g, bench2 } = makeBoat(color, stripe, !who);
-    const driver = buddy({ shirt: who ? stripe : 0xb8c0c8, shorts: 0x4a4650, cap: who ? color : 0x3a3640 });
+  const addBoat = (x: number, z: number, h: number, color: number, stripe: number, who: Player, team: number): Boat => {
+    const { g, bench2 } = makeBoat(color, stripe);
+    const driver = buddy({ shirt: stripe, shorts: 0x4a4650, cap: color });
     driver.root.position.set(0, 0, DRIVER_Z);
     driver.root.scale.setScalar(TALL * 0.95);
     sit(driver, 0.52);
@@ -192,14 +213,14 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     driver.foreL.rotation.x = driver.foreR.rotation.x = -0.9;
     g.add(driver.root);
     g.rotation.order = "YXZ";
-    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: tone(stripe), transparent: true, opacity: who ? 0.75 : 0, depthWrite: false }));
-    ring.visible = !!who;
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: tone(stripe), transparent: true, opacity: 0.75, depthWrite: false }));
     const pin = tag(1.4);
-    scene.add(g, ring, pin.sprite);
+    const chips = card(512, 512, 7.6);
+    scene.add(g, ring, pin.sprite, chips.sprite);
     const b: Boat = {
       hull: { x, z, h, vx: 0, vz: 0, w: 0 }, g, bench2, driver, ring, who, team, color,
-      ix: 0, iz: 0, wantBoost: 0, wantHon: 0, boost: 0, boostCd: 0, honCd: 0, wobble: 0, foul: 0, bench: 0, hurt: 0, wakeCd: 0, titiCd: 0, clump: false, hits: [],
-      riders: [], fare: 0, trips: 0, dockT: 0, roll: 0, pin, pinT: who ? 4 : 0, told: "",
+      ix: 0, iz: 0, brake: false, wantBoost: 0, wantHon: 0, boost: 0, boostCd: 0, honCd: 0, wobble: 0, foul: 0, bench: 0, hurt: 0, wakeCd: 0, titiCd: 0, clump: false, hits: [],
+      riders: [], fare: 0, trips: 0, dockT: 0, roll: 0, pin, pinT: 4, chips, told: "",
     };
     boats.push(b);
     return b;
@@ -210,15 +231,14 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     const n = byId.size;
     const team = teams ? n % 2 : -1;
     const pc = tone(p.color).getHex();
-    const b = addBoat(-30 + (n % 4) * 5, 11 + Math.floor(n / 4) * 8, Math.PI, team >= 0 ? TEAM_COLORS[team] : pc, pc, p, team);
+    const b = addBoat(LAND_X + 8 + (n % 4) * 7, -2 + Math.floor(n / 4) * 8, Math.PI, team >= 0 ? TEAM_COLORS[team] : pc, pc, p, team);
     byId.set(p.id, b);
     sync(b);
   };
-  const tell = (b: Boat, f: Feedback) => b.who && room.send(b.who, f);
+  const tell = (b: Boat, f: Feedback) => room.send(b.who, f);
   const seats = (b: Boat) => (b.bench > 0 ? BENCH_SEATS : SEATS);
   /** The phone: your colour, and whether Boost is ready (notes are sent as things happen). */
   const sync = (b: Boat) => {
-    if (!b.who) return;
     const key = `${b.boostCd <= 0}`;
     if (key === b.told) return;
     const first = !b.told;
@@ -233,6 +253,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (!b) return;
     if (s?.boost === true) b.wantBoost = 0.2; // latched: press and release can land in one frame
     if (s?.hon === true) b.wantHon = 0.2;
+    b.brake = s?.brake === true;
     const stick = s?.move;
     const v = (typeof stick === "object" ? stick : { x: 0, y: 0 }) as { x?: number; y?: number };
     if (typeof v.x !== "number" || typeof v.y !== "number" || !Number.isFinite(v.x) || !Number.isFinite(v.y)) return;
@@ -241,32 +262,35 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     b.ix = v.x * k;
     b.iz = v.y * k;
   };
-  // the AI taxis: grey, they shuttle between the open berths
-  const ais: Boat[] = [];
-  for (let i = 0; i < AI_N; i++) {
-    const at = AI_STOPS[(i * 3) % AI_STOPS.length];
-    const b = addBoat(TAMBING[at].x, TAMBING[at].z, TAMBING[at].face > 0 ? Math.PI / 2 : -Math.PI / 2, 0xd8dde2, 0x3a3640);
-    b.ai = { to: pick(AI_STOPS.filter((s) => s !== at)), wait: i * 1.5, swerve: 0 };
-    ais.push(b);
-  }
-
   // --- customers ---
   const custs: Cust[] = [];
   const spawnCust = (at: number, to = destination(at, Math.random())) => {
     const fig = buddy({ shirt: pick(SHIRTS), shorts: pick([0x4a4650, 0x6b5a45, 0x2f5fa8]), skin: pick([0xd09468, 0xb97a55, 0xe0a87a]), ...pick([{}, { stripes: 0xf4eee0 }, { cap: 0xf4eee0 }, { towel: 0xf4eee0 }]) });
     fig.root.scale.setScalar(TALL);
-    const t = tag(1.75);
-    scene.add(fig.root, t.sprite);
-    const c: Cust = { fig, tag: t, state: "wait", at, to, fare: 0, x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, t: 0, wave: 0 };
-    c.fare = fare(TAMBING[at], TAMBING[to]);
+    const bubble = card(512, 330, 4.9);
+    bubble.draw("wish", (g) => {
+      g.beginPath(); // the tail first, so the plate covers its top
+      g.moveTo(206, 246), g.lineTo(256, 322), g.lineTo(306, 246);
+      g.lineWidth = 12;
+      g.strokeStyle = INK;
+      g.stroke();
+      plate(g, 8, 8, 496, 244, 54, "#ffffff");
+      g.fillStyle = "#ffffff";
+      g.beginPath(), g.moveTo(208, 240), g.lineTo(256, 312), g.lineTo(304, 240), g.fill();
+      plate(g, 26, 26, 460, 122, 40, paintOf(to), 0, "transparent");
+      write(g, `${PLACES[to].mark} ${PLACES[to].name}`, 256, 91, 92, 436);
+      write(g, money(fare(TAMBING[at], to)), 256, 200, 80, 420);
+    });
+    bubble.sprite.center.set(0.5, 0); // it stands on its tail
+    scene.add(fig.root, bubble.sprite);
+    const c: Cust = { fig, bubble, state: "wait", at, to, fare: 0, x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, t: 0, wave: 0 };
+    c.fare = fare(TAMBING[at], to);
     custs.push(c);
     return c;
   };
   const dropCust = (c: Cust) => {
     c.fig.root.removeFromParent();
-    c.tag.sprite.removeFromParent();
-    c.tag.sprite.material.map?.dispose();
-    c.tag.sprite.material.dispose();
+    c.bubble.dispose();
     custs.splice(custs.indexOf(c), 1);
   };
   const board = (b: Boat, c: Cust) => {
@@ -280,7 +304,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     c.fig.foreL.rotation.x = c.fig.foreR.rotation.x = -0.9; // hands on the knees
     b.riders.push(c);
     sfx.play("ding", { pitch: 1.3 });
-    tell(b, { note: `→ ${TAMBING[c.to].name}` });
+    tell(b, { note: `→ ${PLACES[c.to].mark} ${PLACES[c.to].name}` });
   };
   /** Throw `n` passengers (the last aboard first) over the side toward dx, dz. */
   const throwOut = (b: Boat, n: number, dx: number, dz: number) => {
@@ -320,8 +344,8 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     let x = 0;
     let z = 0;
     for (let k = 0; k < 20; k++) {
-      x = rand(LAND_X + 2, BANK_X - 1);
       z = rand(-HALF_D + 1, HALF_D - 1);
+      x = rand(LAND_X + 2, bankX(z) - 2);
       const p = { x, z };
       if (!push(p, 1.4)) break;
     }
@@ -384,8 +408,8 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   const clockText = clock.querySelector("b")!;
   let hudKey = "";
   const drawHud = () => {
-    const players = boats.filter((b) => b.who).sort((a, b) => b.fare - a.fare);
-    const key = players.map((b) => `${b.who!.name}${b.fare}`).join("|");
+    const players = [...boats].sort((a, b) => b.fare - a.fare);
+    const key = players.map((b) => `${b.who.name}${b.fare}`).join("|");
     if (key === hudKey) return;
     hudKey = key;
     const row = (color: string, label: string, val: string, cls = "") => {
@@ -405,10 +429,10 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       TEAM_NAMES.forEach((n, t) => {
         rows.push(row(hex(tone(TEAM_COLORS[t]).getHex()), `Team ${n}`, money(teamFare(t)), "team"));
       });
-    else for (const b of players) rows.push(row(b.who!.color, b.who!.name, money(b.fare)));
+    else for (const b of players) rows.push(row(b.who.color, b.who.name, money(b.fare)));
     hud.replaceChildren(...rows);
   };
-  const teamFare = (t: number) => boats.filter((b) => b.who && b.team === t).reduce((s, b) => s + b.fare, 0);
+  const teamFare = (t: number) => boats.filter((b) => b.team === t).reduce((s, b) => s + b.fare, 0);
   let t0 = performance.now();
   if (finish) {
     root.append(hud);
@@ -416,12 +440,12 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     drawHud();
   }
 
-  // --- camera: the four corners of the field fill the screen ---
-  const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => new THREE.Vector3(sx * HALF_W, 0, sz * HALF_D)));
+  // --- camera: the river fills the screen, whatever its shape: it backs off until the width fits, and leans until the depth does ---
+  const corners = [-1, 1].flatMap((sx) => [new THREE.Vector3(sx * HALF_W, 0, HALF_D), new THREE.Vector3(sx * HALF_W, 2.5, -HALF_D)]); // at the far side, room for a driver's head
   const aim = new THREE.Vector3(0, 0.5, 0);
   const camBase = new THREE.Vector3();
-  const setCam = (dist: number) => {
-    camera.position.set(0, aim.y + dist * Math.cos(TILT), dist * Math.sin(TILT));
+  const setCam = (dist: number, tilt: number) => {
+    camera.position.set(0, aim.y + dist * Math.cos(tilt), dist * Math.sin(tilt));
     camera.lookAt(aim);
     camera.updateMatrixWorld();
   };
@@ -439,16 +463,27 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   const fit = () => {
     camera.fov = FOV;
     camera.updateProjectionMatrix();
-    let lo = 5;
-    let hi = 400;
-    for (let i = 0; i < 24; i++) {
-      const mid = (lo + hi) / 2;
-      setCam(mid);
+    /** The nearest the camera can stand at this lean; returns how much of the screen's height that uses. */
+    const stand = (tilt: number) => {
+      let [lo, hi] = [5, 400];
+      for (let i = 0; i < 24; i++) {
+        const mid = (lo + hi) / 2;
+        setCam(mid, tilt);
+        const r = extent();
+        if ((r[1] - r[0]) / 2 < 1 && (r[3] - r[2]) / 2 < 1) hi = mid;
+        else lo = mid;
+      }
+      setCam(hi, tilt);
       const r = extent();
-      if ((r[1] - r[0]) / 2 < 1 && (r[3] - r[2]) / 2 < 1) hi = mid;
-      else lo = mid;
+      return (r[3] - r[2]) / 2;
+    };
+    let [steep, flat] = TILTS;
+    for (let i = 0; i < 14; i++) {
+      const mid = (steep + flat) / 2;
+      if (stand(mid) < 0.995) flat = mid; // room to spare above and below: look more from above
+      else steep = mid;
     }
-    setCam(hi);
+    stand((steep + flat) / 2);
     const r = extent();
     camera.projectionMatrix.elements[8] = (r[0] + r[1]) / 2;
     camera.projectionMatrix.elements[9] = (r[2] + r[3]) / 2;
@@ -461,7 +496,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
 
   // --- rules ---
   const speedOf = (b: Boat) => Math.hypot(b.hull.vx, b.hull.vz);
-  const rival = (a: Boat, b: Boat) => !(teams && a.who && b.who && a.team === b.team);
+  const rival = (a: Boat, b: Boat) => !(teams && a.team === b.team);
 
   const honk = (b: Boat) => {
     b.honCd = HON_CD;
@@ -475,41 +510,20 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       const dz = o.hull.z - b.hull.z;
       const d = Math.hypot(dx, dz);
       if (d > 12 || (dx * fx0 + dz * fz0) / (d || 1) < Math.cos(0.6)) continue;
-      if (o.ai) o.ai.swerve = 1.2;
-      else if (rival(b, o)) (o.wobble = 0.5), tell(o, { note: "Hon! Hon!", buzz: 40 });
+      if (rival(b, o)) (o.wobble = 0.5), tell(o, { note: "Hon! Hon!", buzz: 40 });
     }
     for (const c of custs) if (c.state === "wait" && Math.hypot(TAMBING[c.at].x - b.hull.x, TAMBING[c.at].z - b.hull.z) < 14) c.wave = 1.5;
   };
 
-  /** Where an AI taxi steers: to its next stop, slowing in; it waits for a passing ship and swerves when honked at. */
-  const aiStick = (b: Boat, h: number): [number, number] => {
-    const ai = b.ai!;
-    if (ai.wait > 0) return (ai.wait -= h), [0, 0];
-    const t = TAMBING[ai.to];
-    const dx = t.x - b.hull.x;
-    const dz = t.z - b.hull.z;
-    const d = Math.hypot(dx, dz);
-    if (d < 1.6) {
-      ai.wait = rand(2, 4);
-      ai.to = pick(AI_STOPS.filter((s) => s !== ai.to));
-      return [0, 0];
-    }
-    // a ship in the lane ahead: hold back until it has passed
-    if (ship.on && Math.sign(t.x - LANE_X) !== Math.sign(b.hull.x - LANE_X) && Math.abs(b.hull.x - LANE_X) < 13 && Math.abs(b.hull.x - LANE_X) > 6 && Math.abs(ship.z - b.hull.z) < SHIP.len / 2 + 8) return [0, 0];
-    let a = Math.atan2(dx, dz);
-    let thr = d < 7 ? 0.3 : 0.65;
-    if (ai.swerve > 0) (ai.swerve -= h), (a += 1.2), (thr = 0.4);
-    return [Math.sin(a) * thr, Math.cos(a) * thr];
-  };
-
   const stepBoat = (b: Boat, h: number) => {
-    let [ix, iz] = b.ai ? aiStick(b, h) : [b.ix, b.iz];
-    if (over) ix = iz = 0;
+    const [ix, iz] = over ? [0, 0] : [b.ix, b.iz];
+    const brake = b.brake && !over;
+    if (brake) b.boost = 0;
     let top = b.boost > 0 ? BOOST : VMAX;
     if (b.wobble > 0) top *= 0.5;
     if (b.clump) top *= 0.4;
     if (b.foul > 0) top = 0;
-    steer(b.hull, ix, iz, top, h);
+    steer(b.hull, ix, iz, top, h, brake);
     const hx = b.hull;
     // the ship: a moving wall that throws everyone aboard
     if (ship.on) {
@@ -588,19 +602,19 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (!finish || over) return;
     over = true;
     sfx.play("fanfare");
-    const players = boats.filter((b) => b.who);
+    const players = [...boats];
     if (teams) {
       const tf = [teamFare(0), teamFare(1)];
       const best = Math.max(...tf);
       players.sort((x, y) => tf[y.team] - tf[x.team] || y.fare - x.fare);
       finish(
-        players.map((b) => ({ id: b.who!.id, detail: `${money(b.fare)} · ${b.trips} trip${b.trips === 1 ? "" : "s"} · ${TEAM_NAMES[b.team]}`, winner: tf[b.team] === best })),
+        players.map((b) => ({ id: b.who.id, detail: `${money(b.fare)} · ${b.trips} trip${b.trips === 1 ? "" : "s"} · ${TEAM_NAMES[b.team]}`, winner: tf[b.team] === best })),
         tf[0] === tf[1] ? `Both teams ${money(best)}: a draw!` : `Team ${TEAM_NAMES[tf.indexOf(best)]} wins! ${money(best)} to ${money(Math.min(...tf))}`,
       );
     } else {
       players.sort((x, y) => y.fare - x.fare || y.trips - x.trips);
       const best = players[0]?.fare ?? 0;
-      finish(players.map((b) => ({ id: b.who!.id, detail: `${money(b.fare)} · ${b.trips} trip${b.trips === 1 ? "" : "s"}`, winner: b.fare === best })));
+      finish(players.map((b) => ({ id: b.who.id, detail: `${money(b.fare)} · ${b.trips} trip${b.trips === 1 ? "" : "s"}`, winner: b.fare === best })));
     }
   };
 
@@ -655,26 +669,23 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       }
       b.bench2.visible = b.bench > 0 || b.riders.length > SEATS;
       b.clump = junk.some((j) => j.kind === "clump" && Math.hypot(j.x - b.hull.x, j.z - b.hull.z) < JUNK_R.clump + 0.6);
-      if (b.ai) b.g.visible = !quiet;
     }
     // physics in small steps: boats, walls, bumps
     const n = Math.ceil(dt / 0.02);
     const h = dt / n;
-    const live = boats.filter((b) => !b.ai || !quiet);
     for (let s = 0; s < n; s++) {
-      for (const b of live) stepBoat(b, h);
-      for (let i = 0; i < live.length; i++) for (let k = i + 1; k < live.length; k++) bumpBoats(live[i], live[k]);
+      for (const b of boats) stepBoat(b, h);
+      for (let i = 0; i < boats.length; i++) for (let k = i + 1; k < boats.length; k++) bumpBoats(boats[i], boats[k]);
     }
 
     // berths: stop beside a tambing to drop off and pick up
     for (const b of boats) {
-      if (!b.who) continue;
       const v = speedOf(b);
       const at = v < DOCK_V ? berthAt(b.hull.x, b.hull.z) : -1;
       b.dockT = at >= 0 ? b.dockT + dt : 0;
       if (at >= 0 && b.dockT >= DOCK_T) {
         const full = b.riders.length === BENCH_SEATS;
-        for (const c of b.riders.filter((c) => c.to === at)) {
+        for (const c of b.riders.filter((c) => c.to === TAMBING[at].place)) {
           const pay = c.fare + (full ? 1 : 0);
           b.fare += pay;
           b.trips++;
@@ -762,6 +773,10 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
           const tb = TAMBING[c.at];
           const d = Math.hypot(tb.x - c.x, tb.z - c.z);
           if (d < 1) {
+            if (TAMBING[c.at].place === c.to) {
+              dropCust(c); // swam all the way: no fare for anyone
+              continue;
+            }
             c.state = "wait";
             c.t = 0;
             for (const j of [f.legL, f.legR, f.shinL, f.shinR, f.foreL, f.foreR]) j.rotation.x = 0; // on its feet again
@@ -778,21 +793,14 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
         sea.foam(c.x, c.z, 0.9, 0.42 + 0.12 * Math.sin(t * 5));
         if (Math.random() < dt * 2) foam.burst(v3.set(c.x, 0.05, c.z), tone(0xeaf6f4), { n: 2, speed: 0.6, up: 0.6, life: 0.4 });
       }
-      // the tag: where they want to go (waiting and swimming only: riders' stops are the rings)
-      const show = c.state === "wait" || c.state === "swim";
-      c.tag.sprite.visible = show;
-      if (show) {
-        c.tag.set(`${TAMBING[c.to].name} $${c.fare}`, hex(tone(TAMBING[c.to].color).getHex()));
-        c.tag.sprite.position.set(c.x, c.state === "swim" ? 1.8 : 4.4, c.z);
-      }
+      // the bubble: where they want to go, and what it pays (a rider's stop is on the boat's pills, and ringed)
+      c.bubble.sprite.visible = c.state === "wait" || c.state === "swim";
+      c.bubble.sprite.position.set(c.x, c.state === "swim" ? 0.9 : 3.5, c.z);
     }
-    beacons.forEach((m, i) => {
-      m.visible = custs.some((c) => c.state === "wait" && c.at === i);
-      if (m.visible) m.material.opacity = 0.25 + 0.2 * Math.sin(t * 4 + i);
-    });
     // rings at your passengers' stops
     marks.forEach((m, i) => {
-      const b = boats.find((b) => b.riders.some((c) => c.to === i));
+      const want = boats.filter((b) => b.riders.some((c) => c.to === TAMBING[i].place));
+      const b = want[Math.floor(t * 1.5) % (want.length || 1)]; // several boats: their colours take turns
       m.visible = !!b;
       if (b) m.material.color.copy(tone(b.color)), m.scale.setScalar(1 + 0.1 * Math.sin(t * 6)), (m.material.opacity = 0.6 + 0.3 * Math.sin(t * 6));
     });
@@ -814,7 +822,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
         j.checkT = 6;
       }
     }
-    for (const b of live) {
+    for (const b of boats) {
       const v = speedOf(b);
       const bow = end(b.hull, 1);
       for (const j of junk) {
@@ -845,7 +853,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
             b.hull.vx *= 0.7;
             b.hull.vz *= 0.7;
           }
-        } else if (b.who) {
+        } else {
           b.hull.vx *= 0.94;
           b.hull.vz *= 0.94;
           b.hits = [...b.hits.filter((x) => now - x < 2000), now];
@@ -887,8 +895,8 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
         const wz = ship.z - ship.dir * (SHIP.len / 2);
         if (Math.abs(wz) < HALF_D) wakes.push({ z: wz, age: 0 });
       }
-      for (let k = 0; k < 9; k++) for (const s of [-1, 1]) sea.foam(LANE_X + s * (SHIP.wid / 2) * Math.min(1, 0.25 + k * 0.32), ship.z + ship.dir * (SHIP.len / 2 - k * 3.2), 1.1, 0.85 - k * 0.06); // the bow wave runs back along her sides
-      if (Math.random() < dt * 20) foam.burst(v3.set(LANE_X + rand(-3, 3), 0.1, ship.z + ship.dir * (SHIP.len / 2 - 1)), tone(0xeaf6f4), { n: 3, speed: 1.5, up: 1.5, life: 0.6 });
+      for (let k = 0; k < 9; k++) for (const s of [-1, 1]) sea.foam(LANE_X + s * (SHIP.wid / 2) * Math.min(1, 0.25 + k * 0.32), ship.z + ship.dir * (SHIP.len / 2) * (1 - k / 4.6), 1.1, 0.85 - k * 0.06); // the bow wave runs back along her sides
+      if (Math.random() < dt * 20) foam.burst(v3.set(LANE_X + rand(-1.8, 1.8), 0.1, ship.z + ship.dir * (SHIP.len / 2 - 1)), tone(0xeaf6f4), { n: 3, speed: 1.5, up: 1.5, life: 0.6 });
       if (shipGone(ship.z, ship.dir)) {
         ship.on = false;
         liner.visible = false;
@@ -915,10 +923,10 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       if (bench.next <= 0) {
         let x = 0;
         let z = 0;
-        for (let k = 0; k < 20; k++) {
-          x = rand(LAND_X + 5, RIVER_X1 - 3);
+        for (let k = 0; k < 40; k++) {
           z = rand(-HALF_D + 4, HALF_D - 4);
-          if (Math.abs(x - LANE_X) > SHIP.wid || !ship.on) break;
+          x = rand(LAND_X + 5, bankX(z) - 5);
+          if (clear(x, z, 3) && (Math.abs(x - LANE_X) > SHIP.wid || !ship.on)) break;
         }
         placeCrate(x, z);
       }
@@ -939,19 +947,23 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       const v = speedOf(b);
       b.roll *= Math.exp(-3 * dt);
       b.g.position.set(hx.x, Math.sin(t * 2.2 + hx.x) * 0.05 - (b.riders.length > 2 ? 0.04 : 0), hx.z);
-      b.g.rotation.set(-Math.min(0.12, v * 0.013) + (b.boost > 0 ? -0.05 : 0), hx.h, b.roll - hx.w * Math.min(1, v / VMAX) * 0.12 + (b.wobble > 0 ? Math.sin(t * 30) * 0.06 : 0));
-      if (!b.g.visible) continue;
+      b.g.rotation.set(-Math.min(0.12, v * 0.013) + (b.boost > 0 ? -0.05 : 0) + (b.brake ? Math.min(0.1, v * 0.02) : 0), hx.h, b.roll - hx.w * Math.min(1, v / VMAX) * 0.12 + (b.wobble > 0 ? Math.sin(t * 30) * 0.06 : 0));
       const duck = !!titiAt(hx.x, hx.z);
       b.driver.chest.rotation.x = duck ? 1.1 : 0.06;
       for (const c of b.riders) c.fig.chest.rotation.x = duck ? 1.1 : 0;
       b.ring.position.set(hx.x, 0.2, hx.z);
-      b.ring.material.opacity = b.who ? 0.55 + (b.boost > 0 ? 0.4 : 0) : 0;
+      b.ring.material.opacity = 0.55 + (b.boost > 0 ? 0.4 : 0);
       const [hs, hc] = [Math.sin(hx.h), Math.cos(hx.h)];
       if (v > 0.8) {
         // the wake: churned white behind the propeller, a thinner line off each side of the bow
         const k = Math.min(1, v / VMAX);
         sea.foam(hx.x - hs * (BOW_Z + 0.3), hx.z - hc * (BOW_Z + 0.3), 0.75 + k * 0.5, 0.3 + 0.7 * k);
         for (const s of [-1, 1]) for (const [f, o] of [[1.9, 0.8], [0.4, 1.35], [-1.2, 1.8]]) sea.foam(hx.x + hs * f + hc * o * s, hx.z + hc * f - hs * o * s, 0.65, 0.62 * k);
+      }
+      if (b.brake && v > 1) {
+        // braking: she digs in and throws white water off the bow
+        for (const s of [-1, 1]) sea.foam(hx.x + hs * 2.4 + hc * s, hx.z + hc * 2.4 - hs * s, 1.1, 0.9);
+        if (Math.random() < dt * 40) foam.burst(v3.set(hx.x + hs * 2.8, 0.2, hx.z + hc * 2.8), tone(0xffffff), { n: 4, speed: 2, up: 1.8, life: 0.45 });
       }
       if (v > 1.2 && Math.random() < dt * (8 + v * 3)) {
         const sx = hx.x - hs * (BOW_Z + 0.3);
@@ -963,15 +975,21 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
         foam.burst(v3.set(hx.x + hs * 2 + hc * 0.75 * s, 0.25, hx.z + hc * 2 - hs * 0.75 * s), tone(0xffffff), { n: 2, speed: 1.4, up: 1.5, life: 0.4 });
       }
       if (b.foul > 0 && Math.random() < dt * 10) foam.burst(v3.set(hx.x - hs * BOW_Z, 0.3, hx.z - hc * BOW_Z), tone(0x7aa84a), { n: 2, speed: 1, up: 1.4, life: 0.5 });
-      if (b.who) {
-        b.pinT -= dt;
-        const dests = [...new Set(b.riders.map((c) => TAMBING[c.to].name))];
-        const text = b.pinT > 0 ? b.who.name : dests.length ? `→ ${dests.join(" · ")}` : "";
-        b.pin.sprite.visible = !!text;
-        if (text) b.pin.set(text, b.who.color), b.pin.sprite.position.set(hx.x, 3.8, hx.z);
+      b.pinT -= dt;
+      b.pin.sprite.visible = b.pinT > 0;
+      if (b.pinT > 0) b.pin.set(b.who.name, b.who.color), b.pin.sprite.position.set(hx.x, 3.8, hx.z);
+      // where the passengers want to go: one pill a place, in its colours, edged in the driver's
+      const stops = [...new Set(b.riders.map((c) => c.to))];
+      b.chips.sprite.visible = b.pinT <= 0 && stops.length > 0;
+      if (b.chips.sprite.visible) {
+        b.chips.draw(stops.join(), (g) => stops.forEach((p, i) => {
+          plate(g, 10, 394 - i * 126, 492, 108, 54, paintOf(p), 14, b.who.color);
+          write(g, `→ ${PLACES[p].mark} ${PLACES[p].name}`, 256, 451 - i * 126, 84, 452);
+        }));
+        b.chips.sprite.position.set(hx.x, 6.5, hx.z);
       }
     }
-    if (finish) drawHud(), seeThrough([hud, clock], camera, boats.filter((b) => b.who).map((b) => b.g.position), 2);
+    if (finish) drawHud(), seeThrough([hud, clock], camera, boats.map((b) => b.g.position), 2);
 
     fx.update(dt);
     foam.update(dt);
@@ -986,7 +1004,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       ids: () => [...byId.keys()],
       boat: (id: string) => {
         const b = at(id);
-        return b && { x: b.hull.x, z: b.hull.z, h: b.hull.h, v: speedOf(b), riders: b.riders.map((c) => c.to), fare: b.fare, trips: b.trips, bench: b.bench, foul: b.foul, boost: b.boost, team: b.team, wobble: b.wobble };
+        return b && { x: b.hull.x, z: b.hull.z, h: b.hull.h, v: speedOf(b), riders: b.riders.map((c) => c.to), fare: b.fare, trips: b.trips, bench: b.bench, foul: b.foul, boost: b.boost, brake: b.brake, team: b.team, wobble: b.wobble };
       },
       place: (id: string, x: number, z: number, h = 0) => at(id) && Object.assign(at(id).hull, { x, z, h, vx: 0, vz: 0, w: 0 }),
       spawnAt: (i: number, to?: number) => custs.indexOf(spawnCust(i, to)),
@@ -1006,10 +1024,10 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       ship: (dir: number) => (dir ? sailShip(dir) : warnShip(1)),
       shipZ: () => (ship.on ? ship.z : null),
       bench: (x: number, z: number) => placeCrate(x, z),
-      tambing: () => TAMBING.map((t) => ({ name: t.name, x: t.x, z: t.z, face: t.face })),
+      tambing: () => TAMBING.map((t) => ({ place: t.place, x: t.x, z: t.z, face: t.face })),
       warp: (sec: number) => (t0 -= sec * 1000),
       left: () => Math.max(0, ROUND - (performance.now() - t0) / 1000),
-      score: () => (teams ? [teamFare(0), teamFare(1)] : boats.filter((b) => b.who).map((b) => b.fare)),
+      score: () => (teams ? [teamFare(0), teamFare(1)] : boats.map((b) => b.fare)),
       calls: () => calls,
       sfx: () => [...sfx.log],
     };

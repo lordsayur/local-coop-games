@@ -107,7 +107,7 @@ try {
 
   // Alice (seat 0, team Biru, west) walks a chicken into her coop: it is locked in and scores
   await lcg("give", ids[0], 0);
-  await lcg("teleport", ids[0], -9.7, -12.5); // inside the west coop (PENS[0] in ayam-map.ts)
+  await lcg("teleport", ids[0], -7.4, 0); // inside the west coop (PENS[0] in ayam-map.ts)
   await host.waitForFunction(() => document.querySelector(".hud small")?.textContent === "Chickens loose: 18");
   assert.deepEqual(await lcg("score"), [1, 0]);
   await host.screenshot({ path: `${SHOTS}/5b-coop.png` });

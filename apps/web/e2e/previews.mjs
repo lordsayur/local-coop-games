@@ -48,14 +48,14 @@ const GAMES = {
     ready: "window.__lcg && window.__lcg.dressed()",
     secs: 9,
     drive: `${prelude}
-      const coop = [[-10.5, -12.5], [10.5, 12.5]]; // PENS in ayam-map.ts
+      const coop = [[-6.6, 0], [6.6, 0]]; // PENS in ayam-map.ts
       const taken = new Set();
       // staging: each team starts 6 m out from its own coop gate, a chicken 1.2 m ahead, between the players and the gate,
       // so a catch, a carry and a point all fit in the clip
       if (t === 0) {
         const n = [0, 0];
         pads.forEach((p, i) => {
-          const id = p.player.id, tm = h.team(id), [cx, cz] = coop[tm], s = tm ? -1 : 1, x = cx + s * 6, z = cz + (n[tm]++ - 1.5) * 1.5;
+          const id = p.player.id, tm = h.team(id), [cx, cz] = coop[tm], s = tm ? 1 : -1, x = cx + s * 6, z = cz + (n[tm]++ - 1.5) * 1.5;
           h.teleport(id, x, z);
           h.face(id, (-s * Math.PI) / 2);
           h.park(i, x - s * 1.2, z, 0); // awake, 1.2 m ahead (as in the PounceDrill story)
@@ -64,7 +64,7 @@ const GAMES = {
       pads.forEach((p) => {
         const id = p.player.id, [x, , z] = h.pos(id);
         if (h.holding(id)) {
-          const [cx, cz] = coop[h.team(id)], out = h.team(id) ? -1 : 1, lined = Math.abs(z - cz) < 0.5; // line up with the gate first: lanterns and fence stand either side of it
+          const [cx, cz] = coop[h.team(id)], out = h.team(id) ? 1 : -1, lined = Math.abs(z - cz) < 0.5; // line up with the gate first: lanterns and fence stand either side of it
           go(p, x, z, lined ? cx : cx + out * 3.9, cz);
           return hold(p, "Pounce", false);
         }
@@ -95,10 +95,10 @@ const GAMES = {
     drive: `${prelude}
       const berth = h.tambing(), taken = new Set();
       // staging: every boat starts with a fare for one of the nearer berths, so each trip ends inside the clip
-      if (t === 0) pads.forEach((p, i) => { const b = h.boat(p.player.id); h.give(p.player.id, berth.map((v, k) => [k, Math.hypot(v.x - b.x, v.z - b.z)]).filter(([, d]) => d > 18).sort((a, c) => a[1] - c[1])[i % 3][0]); });
+      if (t === 0) pads.forEach((p, i) => { const b = h.boat(p.player.id); h.give(p.player.id, berth.map((v) => [v.place, Math.hypot(v.x - b.x, v.z - b.z)]).filter(([, d]) => d > 18).sort((a, c) => a[1] - c[1])[i % 3][0]); });
       pads.forEach((p) => {
         const id = p.player.id, b = h.boat(id);
-        let to = b.riders.length ? berth[b.riders[0]] : null;
+        let to = b.riders.length ? near(berth, b.x, b.z, (v) => v.place === b.riders[0]) : null; // either tambing of the place will do
         if (!to) {
           const c = near(h.custs(), b.x, b.z, (c) => c.state === "wait" && !taken.has(c.at));
           if (c) (taken.add(c.at), (to = berth[c.at]));

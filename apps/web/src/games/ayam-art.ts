@@ -3,8 +3,8 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clay, quality, tone } from "../kit";
 import {
-  BALAI, BALAI_R, BOULDER, BOXES, CAR, DISCS, GATE, HALF_D, HALF_W, HOUSE_AT, HOUSE_SCALE, HUTCH, KAPCAIS, PEN_D, PEN_W, PENS, PLOTS, POLE_X, POLE_Z, ROAD, STALLS, rng,
-  type Field,
+  BALAI, BALAI_R, BOULDER, BOXES, CAR, DISCS, GATE, HALF_D, HALF_W, HOUSE_AT, HOUSE_SCALE, HUTCH, KAPCAIS, PEN_D, PEN_W, PENS, PLOTS, POLE_X, POLE_Z, ROAD, STALLS, WILD, edge, rng,
+  type Disc, type Field,
 } from "./ayam-map";
 
 /**
@@ -773,10 +773,12 @@ const blob = (r: number, seed: number) => {
   return new THREE.Shape(pts);
 };
 /** Where feet and wheels wore the grass away on the west side (the east is it turned round): swept yards [x, z, rx, rz], and paths [half width, x, z, x, z, ...]. */
-const YARDS = [[-18.6, -11.6, 4.2, 4.6], [-10.2, -12.5, 4, 3.4], [-6.8, -12.4, 2.4, 1.8], [-21, 8.5, 3, 2.7], [-18.4, 14.4, 2, 1.8], [-5.4, 8.2, 2.6, 3], [-16.4, -3, 2.2, 3], [-8.4, 3.4, 1.3, 3.6]];
+const YARDS = [[-18.6, -11.6, 4.2, 4.6], [-6.8, 0, 3.6, 3], [-11.9, 0, 3.4, 3.6], [-9.6, -11.8, 2, 1.7], [-21, 8.5, 3, 2.7], [-18.4, 14.4, 2, 1.8], [-5.4, 8.2, 2.6, 3], [-16.4, -3, 2.2, 3], [-29.5, -13.5, 2.6, 1.8]];
 const PATHS = [
   [0.75, -17, -10, -14, -8.6, -9, -8.2, -2, -7.6],
-  [1.15, -16.4, -2.4, -12, 0.4, -6, 0.6, -2, 0.2],
+  [1.1, -16.4, -2.4, -12, -3.2, -8.4, -4.3, -2, -4.2],
+  [0.6, -12.5, 2, -10.4, 5, -5.6, 5.4, -2, 5.2],
+  [0.5, -21.6, 2.4, -27, 1.4, -31, -3, -29.6, -12],
   [0.5, -18, -9, -18.6, -3, -20.6, 2, -21, 8],
   [0.55, -21, 9, -16, 9.8, -11, 9.4, -6, 9],
   [0.5, -18.4, 14, -16.5, 11.6, -14, 9.8],
@@ -842,8 +844,8 @@ const groundMap = () => {
   const [px, py] = [(x: number) => (x / GW + 0.5) * W, (z: number) => (z / GD + 0.5) * H];
   const r = rng(77);
   g.lineWidth = 1.5;
-  for (let i = 0; i < 26000; i++) {
-    const [x, z] = [(r() - 0.5) * (HALF_W * 2 + 14), (r() - 0.5) * (HALF_D * 2 + 14)];
+  for (let i = 0; i < 38000; i++) {
+    const [x, z] = [(r() - 0.5) * GW, (r() - 0.5) * (HALF_D * 2 + 14)];
     const b = bare(x, z);
     if (b > 0.6) {
       if (i % 3) continue;
@@ -950,30 +952,29 @@ const ground = (scene: THREE.Object3D) => {
   road.receiveShadow = true;
   scene.add(turf, road);
 
-  // grass in clumps, thicker along the fence and round the feet of things; a few flowers; dry leaves on the sand
+  // grass in clumps, thicker round the feet of things; a few flowers; dry leaves on the sand
   const clump = tuft();
   const r = rng(7);
-  const N = quality.lite ? 2600 : 4600;
+  const N = quality.lite ? 2600 : 5800;
   const tufts = new THREE.InstancedMesh(clump, GRASS, N);
   const tint = new THREE.Color();
   let n = 0;
   for (let tries = 0; n < N && tries < N * 8; tries++) {
-    const [x, z] = [(r() - 0.5) * (HALF_W * 2 + 12), (r() - 0.5) * (HALF_D * 2 + 12)];
-    const rim = Math.max(Math.abs(x) - HALF_W, Math.abs(z) - HALF_D); // over -1: by the fence
-    const lush = rim > -1 || DISCS.some((d) => d.kind !== "post" && Math.hypot(d.x - x, d.z - z) < d.r + 0.55) ? 1 : fbm(x * 0.4, z * 0.4) - 0.12;
+    const [x, z] = [(r() - 0.5) * (GW - 4), (r() - 0.5) * (HALF_D * 2 + 12)];
+    const lush = DISCS.some((d) => d.kind !== "post" && Math.hypot(d.x - x, d.z - z) < d.r + 0.55) ? 1 : fbm(x * 0.4, z * 0.4) - 0.12;
     if (!open(x, z) || bare(x, z) > 0.35 || r() > lush) continue;
-    tufts.setMatrixAt(n, put(x, z, r() * 6.3, (rim > -1 ? 1.1 : 0.7) + r() * 0.7));
+    tufts.setMatrixAt(n, put(x, z, r() * 6.3, 0.7 + r() * 0.7));
     tufts.setColorAt(n++, tint.setHSL(0.2 + r() * 0.08, 0.35, 0.7 + r() * 0.25));
   }
   tufts.count = n;
   tufts.receiveShadow = true;
-  const F = 260;
+  const F = 360;
   const flower = new THREE.InstancedMesh(mergeGeometries([0, 1.26, 2.5, 3.77, 5.0].map((a) => new THREE.CircleGeometry(0.05, 5).rotateX(-1.2).translate(0, 0.2, 0.05).rotateY(a))), clay(0xffffff, { sheen: 0, bump: 0, side: THREE.DoubleSide }), F);
   const leaves = new THREE.InstancedMesh(new THREE.CircleGeometry(0.1, 5).scale(1, 1, 0.5).rotateX(-1.45), clay(0xffffff, { sheen: 0, bump: 0, side: THREE.DoubleSide }), F);
   for (const [im, sandy, cols] of [[flower, false, [0xfff6e0, 0xf6d24a, 0xf4b8d0]], [leaves, true, [0xb5733a, 0xd09a4a, 0x8a5a34]]] as const) {
     let k = 0;
     for (let tries = 0; k < F && tries < 9000; tries++) {
-      const [x, z] = [(r() - 0.5) * HALF_W * 2, (r() - 0.5) * HALF_D * 2];
+      const [x, z] = [(r() - 0.5) * (GW - 8), (r() - 0.5) * (HALF_D * 2 + 3)];
       if (!open(x, z) || (sandy ? bare(x, z) < 0.5 : bare(x, z) > 0.2 || fbm(x * 0.3 + 60, z * 0.3) < 0.52)) continue;
       im.setMatrixAt(k, put(x, z, r() * 6.3, 0.9 + r() * 0.6, sandy ? 0.035 : 0));
       im.setColorAt(k++, tint.set(cols[k % 3]));
@@ -1309,24 +1310,15 @@ function build() {
   cat(set, 21.4, 0.53, -7.55, 0x3a3438);
   scene.add(bake(set));
 
-  // plants: the solid ones where the map says, more of everything beyond the fence, where the kampong goes on
+  // plants: where the map says, in the yards and past them (all solid); ferns at their feet and here and there in the grass
   const r = rng(12);
-  const wild: THREE.Matrix4[][] = [[], [], [], [], []];
-  for (let i = 0; i < 150; i++) {
-    const side = i % 4;
-    const out = 1.5 + r() * 7;
-    const [x, z] = side < 2 ? [(side ? 1 : -1) * (HALF_W + out), (r() - 0.5) * (HALF_D * 2 + 14)] : [(r() - 0.5) * (HALF_W * 2 + 14), (side === 2 ? -1 : 1) * (HALF_D + out)];
-    if (Math.abs(x) < 5.5 || (side === 3 && out < 3)) continue; // the road runs on, and nothing tall right in front of the camera
-    wild[Math.floor(r() * 5)].push(put(x, z, r() * 6.3, 0.85 + r() * 0.5));
+  const seen = (d: Disc) => !WILD.includes(d) || (Math.abs(d.z) < HALF_D + 2 && Math.abs(d.x) < edge(d.z) + 2); // on an ordinary screen: only these cast shadows
+  const by = (kind: string, on: boolean, s = 1) => DISCS.filter((d) => d.kind === kind && seen(d) === on).map((d, i) => put(d.x, d.z, i * 1.9, s * (WILD.includes(d) ? 0.95 + ((i * 7) % 5) * 0.06 : 1)));
+  for (const [make, kind, s] of [[banana, "banana", 1], [papaya, "papaya", 1], [rambutan, "rambutan", 1], [hibiscus, "bush", 1.15]] as const) {
+    const model = make();
+    for (const on of [true, false]) scene.add(copies(model, by(kind, on, s), on));
   }
-  const by = (kind: string, s = 1) => DISCS.filter((d) => d.kind === kind).map((d, i) => put(d.x, d.z, i * 1.9, s));
-  scene.add(
-    ...([[banana, by("banana")], [papaya, by("papaya")], [rambutan, by("rambutan")], [hibiscus, by("bush", 1.15)]] as const).flatMap(([make, own], i) => {
-      const model = make();
-      return [copies(model, own), copies(model, wild[i], false)]; // beyond the fence nothing casts a shadow: it would fall off the field
-    }),
-  );
-  const ferns = [...wild[4]];
+  const ferns = Array.from({ length: 40 }, (_, i) => put((i % 2 ? 1 : -1) * (HALF_W + 1 + r() * 14), (r() - 0.5) * (HALF_D * 2 + 4), r() * 6.3, 0.7 + r() * 0.5));
   for (const d of DISCS) if (["tree", "rambutan", "well", "banana", "jar"].includes(d.kind)) for (let i = 0; i < 3; i++) {
     const a = r() * 6.3;
     ferns.push(put(d.x + Math.cos(a) * (d.r + 0.18), d.z + Math.sin(a) * (d.r + 0.18), r() * 6, 0.55 + r() * 0.35));

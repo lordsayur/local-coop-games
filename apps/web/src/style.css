@@ -1078,9 +1078,9 @@ header .ready {
   font-weight: 900;
   text-shadow: 0 2px 0 #000b, 0 0 8px #000a;
   pointer-events: none;
-  animation: pop 0.9s ease-out forwards;
+  animation: float-up 0.9s ease-out forwards;
 }
-@keyframes pop {
+@keyframes float-up {
   from {
     opacity: 1;
     transform: translate(-50%, -50%) scale(0.6);

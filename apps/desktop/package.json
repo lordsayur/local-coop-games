@@ -1,6 +1,6 @@
 {
   "name": "@local-coop-games/desktop",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "Local Co-op Games desktop app: the game, a PeerJS server and a web server in one window, so it works on a WiFi with no internet.",

@@ -84,6 +84,9 @@ export const Playthrough: Story = {
       a.stick(0, 1, 0);
       await until(() => expect(x(A)).toBeGreaterThan(-12.2), { timeout: SLOW });
       a.rest(0);
+      for (const move of [{ x: NaN, y: 0 }, { x: Infinity, y: 1 }, { x: "1", y: 0 }, null, 7]) room.onInput(a.player, { move, jump: false }); // a phone can send anything
+      await new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
+      expect(lcg().pos(A).every(Number.isFinite)).toBe(true);
     });
 
     await step("jump up onto the first tower and take its 2", async () => {

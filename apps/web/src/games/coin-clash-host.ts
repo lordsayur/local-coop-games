@@ -437,8 +437,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     if (a && s?.jump === true) a.want = BUFFER; // latched: press and release can arrive within one frame, or just before you land
     if (a && s?.push === true) a.wantPush = true;
     const stick = s?.move; // null = phone dropped: stand still
-    const v = (typeof stick === "object" ? stick : { x: 0, y: 0 }) as { x?: number; y?: number };
-    if (!a || typeof v.x !== "number" || typeof v.y !== "number") return;
+    const v = (stick && typeof stick === "object" ? stick : { x: 0, y: 0 }) as { x: number; y: number };
+    if (!a || !Number.isFinite(v.x) || !Number.isFinite(v.y)) return; // untrusted: one NaN would spread to every player it touches
     const len = Math.hypot(v.x, v.y);
     const k = over ? 0 : len > 1 ? 1 / len : 1; // clamp untrusted input to unit length
     a.ix = v.x * k;

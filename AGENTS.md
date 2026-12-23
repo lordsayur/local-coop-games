@@ -20,7 +20,7 @@ exists.
   with one Durable Object per room code (`worker.js` documents the protocol), client in `apps/web/src/relay.ts`. The host is always on both; a phone
   tries direct for 7 s (`DIRECT_MS`), then the relay, and stays on it for reconnects. On only when the build has `VITE_RELAY` (`wss://...`; `pages.yml` takes it from the
   repository variable of that name) and never with a foreign `?peer=` (the desktop app). The first host's key owns a code for 12 h; only the
-  origins in `wrangler.jsonc` may connect. No `package.json`: run it with `npx wrangler@4 dev|deploy` in that folder. Check: `e2e/relay.mjs` (setup in its header).
+  origins in `wrangler.jsonc` may connect. No `package.json`: run it with `npx wrangler@4 dev` in that folder; `relay.yml` deploys it when it changes on `main`. Live: `local-coop-games-relay.local-coop-games-relay.workers.dev`. Check: `e2e/relay.mjs` (setup in its header).
 - `apps/web/src/games/index.ts` — the `Game` interface and registry. A game declares an
   optional `lobby` and a `play`, each a big-screen `host()` view plus a phone `controller()`
   view (own layout). Add a game: new file in `games/`, add it to `games`; the home page lists it. Keep heavy

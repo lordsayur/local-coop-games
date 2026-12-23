@@ -4,6 +4,7 @@
 //   (cd apps/relay && npx wrangler@4 dev --port 8788) &
 //   (cd apps/web && VITE_PEER_SERVER=localhost:9000 VITE_RELAY=ws://localhost:8788 npx vite --port 5174) &
 //   node apps/web/e2e/relay.mjs
+// Against the live site: APP=https://lordsayur.github.io/local-coop-games/ RELAY=wss://<worker> node apps/web/e2e/relay.mjs
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 
@@ -82,7 +83,7 @@ try {
   await phone.waitForFunction(() => document.querySelector("#app header .title")?.textContent?.startsWith("Session ended"), null, { timeout: 10000 });
 
   // 7. PeerJS's own server is down for everyone: the relay alone carries the room
-  const noPeer = async (c) => (await c.routeWebSocket(/:9000/, (ws) => ws.close()), await c.route(/:9000/, (r) => r.abort()), c);
+  const noPeer = async (c) => (await c.routeWebSocket(/:9000|0\.peerjs\.com/, (ws) => ws.close()), await c.route(/:9000|0\.peerjs\.com/, (r) => r.abort()), c);
   const host2 = await (await noPeer(await b.newContext({ viewport: { width: 640, height: 360 } }))).newPage();
   await host2.goto(`${APP}#/host/coin-clash`);
   await scan(host2);

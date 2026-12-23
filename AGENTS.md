@@ -101,18 +101,20 @@ exists.
   each limb, drawn over everything, and a halo where a free limb would grab; Biru's terendak hangs on its back; a HUD per climber), 180 s
   round; the lobby is practice. Dev-only `window.__lcg` hooks (`climbers`, `roles`, `views`, `place`, `pose`, `arm`, `warp`, `events`,
   `calls`, `sfx`) drive `stories/panjat-kelapa` (Playthrough, Pads, Race, RaceDuo, Solo, Lobby). Check: `e2e/panjat-map.mjs`.
-- Tambang Rush (`games/tambang*.ts`, id `tambang-rush`, plan in `PLAN-tambang-rush.md`): water taxis on a Brunei river, 80x45, modes Free for all
+- Tambang Rush (`games/tambang*.ts`, id `tambang-rush`, plan in `PLAN-tambang-rush.md`): water taxis on a Brunei river, 100x56, modes Free for all
   and Teams (Biru/Kuning by join order, fares pooled, a teammate's bump throws nobody). Town wharf with 2 tambing on the west; 5 Kampong Ayer groups (2 along the river, 3 behind them)
-  (small stilt decks, 2 tambing each, one per side) east, wide channels between and behind; 3 low titi (all along z) you pass under below 3.5 m/s (faster: bonk, one passenger out).
+  (stilt decks, 2 tambing each, one per side) east, 12 m channels between and behind, mangrove (`BANK_X`) on the far side; a few moored boats (`MOORED`) are solid; 3 low titi (all along z) you pass under below 3.5 m/s (faster: bonk, one passenger out).
   Stick = heading (direction) and throttle (length), the boat turns at a limited rate with drift; Boost (1 s, 5 s cooldown), Hon (3 s: AI taxis ahead
   swerve, rivals ahead ease off). Stop (under 1.5 m/s for 0.4 s) beside a tambing to drop off and pick up; 2 seats, the floating extra-bench crate
-  gives 4 for 20 s. Fare = B$1 + trip m / 10 in half dollars, +B$1 each when dropped from a full 4; the biggest total wins (3 min). Passengers go
+  gives 4 for 20 s. Fare = B$1 + trip m / 12.5 in half dollars, +B$1 each when dropped from a full 4; the biggest total wins (3 min). Passengers go
   overboard on a hard bump (all of the boat that got hit; both in a head-on), a log or drum at speed, a
   titi, the ship's hull (all) or its wake crossed fast (one); swimmers drift, any slow boat picks them up, after 12 s they swim to a tambing.
-  40 pieces of rubbish drift down and pile up by the villages (small: three in 2 s foul the propeller; clumps drag; logs and drums spin you), 3 grey
+  46 pieces of rubbish drift down and pile up by the villages (small: three in 2 s foul the propeller; clumps drag; logs and drums spin you), 3 grey
   AI taxis shuttle between open berths, a cruise ship alternates up and down the centre lane every 40-60 s after a red warning and a horn.
   `tambang-map.ts` is the rules as data and pure maths (`TAMBING`, `VILLAGES`, `TITI`, `push`, `steer`, `hullWalls`, `fare`,
-  `destination`, ship and wake), `tambang-art.ts` the models (water rippled in the vertex shader), `tambang-host.ts` the round. Phone notes are short
+  `destination`, ship and wake), `tambang-art.ts` the models, made with Ayam Rush's exported tools and paints: `scenery()` builds the whole set once per page (mosque, shophouses,
+  promenade, `ROWS` = what stands on each village deck, upstream kampong, mangrove with bekantan, traffic, walkers) and `update`s it; `water()` is one shader (silt along the banks, foam lapping at `shore()`,
+  wakes from a coarse foam grid: call `foam(x, z, r, k)`; the ship's wake is stamped exactly where `inWake` bites). People are drawn at `TALL` 1.3 because the river is so wide; `tambang-host.ts` the round. Phone notes are short
   events ("→ Tamoi W", "+B$4.50", "Overboard!"). Dev-only `window.__lcg` hooks (`boat`, `place`, `spawnAt`, `give`, `custs`, `quiet`, `addJunk`,
   `ship`, `bench`, `warp`...) drive `stories/tambang-rush` (Round, Teams, Lobby, Playthrough). Check: `e2e/tambang-map.mjs` (every berth reachable,
   destinations, fares, handling, walls). `kit/tag.ts` is the floating name/score label both this and Ayam Rush use.

@@ -105,6 +105,7 @@ export const Playthrough: Story = {
       b.rest(0);
       await until(() => expect(lcg().custs().some((k) => k.state === "swim")).toBe(true), { timeout: SLOW });
       const swimmer = lcg().custs().find((k) => k.state === "swim")!;
+      lcg().place(A, 0, 15, 0); // or the boat that lost them may fish them out first
       lcg().place(B, swimmer.x + 1, swimmer.z, 0);
       await until(() => expect(lcg().boat(B).riders).toEqual([T("Saba E")]), { timeout: SLOW }); // B took A's fare
     });

@@ -176,7 +176,10 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
   sun.shadow.normalBias = 0.04;
   sun.shadow.radius = 3;
   Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 100 });
+  let sunFar = 40; // how far off the light stands: past everything that casts a shadow
   const shadowReach = (m: number) => {
+    sunFar = m > 38 ? m + 8 : 40;
+    sun.shadow.camera.far = m > 38 ? sunFar * 2 + 10 : 100;
     Object.assign(sun.shadow.camera, { left: -m, right: m, top: m, bottom: -m });
     sun.shadow.camera.updateProjectionMatrix();
     const px = isLite ? 1024 : m > 20 ? 3072 : 2048; // a wider reach gets a bigger map, so shadows stay about as sharp
@@ -255,7 +258,7 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
       sun.intensity = 0.5 * moonUp * (0.25 + 0.75 * lum(tMoon));
       sun.color.copy(MOONLIGHT).multiply(tMoon).multiplyScalar(1 / Math.max(MOONLIGHT.b * tMoon.b, MOONLIGHT.r * tMoon.r, 1e-4));
     }
-    sun.position.multiplyScalar(40);
+    sun.position.multiplyScalar(sunFar);
     nu.moonCol.value.copy(MOONLIGHT).multiply(tMoon).multiplyScalar(1.4);
     darkness = 1 - THREE.MathUtils.smoothstep(e, -8, 10);
     nu.night.value = THREE.MathUtils.smoothstep(-e, 2, 12);
@@ -263,7 +266,7 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
     nu.sunDir.value.copy(sunDir);
     (scene.fog as THREE.Fog).color.copy(nightFog).lerp(dayFog.clone().multiply(tSun), 1 - darkness);
     // the eye adapts (partly) to the light falling on the ground: a low sun grazes flat ground, so it opens up
-    const fall = sun.intensity * Math.max(sun.position.y / 40, 0) + 0.35;
+    const fall = sun.intensity * Math.max(sun.position.y / sunFar, 0) + 0.35;
     renderer.toneMappingExposure = THREE.MathUtils.clamp(Math.sqrt(3.2 / fall), 1, 3.2);
     scene.environmentIntensity = 0.16 + 0.84 * darkness; // twilight: the sky, not the sun, lights the ground
     if (Math.abs(e - lastE) > 2) (bakeIn = 0), (fresh = true); // a jump in time (not the steady arc): refresh the light at once

@@ -1456,3 +1456,9 @@ export function balai(): THREE.Group {
   g.add(roof, box(1.6, 0.45, 0.5, post, 0, 0, -0.6, 0.04)); // a bench
   return bake(g); // posts, beams and bench in one mesh; the roof stays its own
 }
+
+// Tambang Rush's river, villages and boats are built with the same tools and paints as the street.
+export {
+  CREAM, DARK, GLOSS, GREY, LEAF, RUST, TILE, TIMBER, V, WHITE, WOOD, ZINC,
+  aerial, ball, banana, cable, cat, copies, cube, door, dye, fern, frond, gable, hibiscus, jar, lump, mesh, metres, paint, pole, pot, put, rail, stall, turned, wind, window_,
+};

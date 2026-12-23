@@ -4,14 +4,16 @@
  * -x, the villages at +x), z down the screen (the current flows toward +z). 1 unit = 1 m. Checked by e2e/tambang-map.mjs.
  */
 
-export const HALF_W = 40;
-export const HALF_D = 22.5;
+export const HALF_W = 50;
+export const HALF_D = 28;
 /** The wharf edge: land west of it. */
-export const LAND_X = -30;
+export const LAND_X = -40;
+/** The far bank: mangrove and nipah east of it. */
+export const BANK_X = 48;
 /** The main channel runs from the wharf to the first row of villages; the cruise ship sails its centre line. */
-export const RIVER_X1 = 8;
-export const LANE_X = -11;
-export const SHIP = { len: 30, wid: 7, v: 3.4 };
+export const RIVER_X1 = 10;
+export const LANE_X = -14;
+export const SHIP = { len: 34, wid: 8, v: 4 };
 
 /** An axis-aligned box: centre and size along x (w) and z (d). */
 export interface Box {
@@ -26,11 +28,11 @@ export interface Village extends Box {
 }
 /** Five groups of stilt houses, channels between and behind them. Their colours are never a team colour or hazard red. */
 export const VILLAGES: Village[] = [
-  { name: "Sikuna", color: 0xff9f43, x: 13, z: -10.5, w: 6.5, d: 9 },
-  { name: "Kedayan", color: 0x7fd8e8, x: 13, z: 9, w: 6.5, d: 10 },
-  { name: "Saba", color: 0xff8fc8, x: 28, z: -14, w: 7, d: 7 },
-  { name: "Tamoi", color: 0x5fd6a4, x: 28, z: 0, w: 7, d: 7 },
-  { name: "Peramu", color: 0xc9b6f2, x: 28, z: 14, w: 7, d: 7 },
+  { name: "Sikuna", color: 0xff9f43, x: 14, z: -13.5, w: 8, d: 12 },
+  { name: "Kedayan", color: 0x7fd8e8, x: 14, z: 12.5, w: 8, d: 12 },
+  { name: "Saba", color: 0xff8fc8, x: 34, z: -19, w: 8, d: 9 },
+  { name: "Tamoi", color: 0x5fd6a4, x: 34, z: 0, w: 8, d: 9 },
+  { name: "Peramu", color: 0xc9b6f2, x: 34, z: 18.5, w: 8, d: 9 },
 ];
 export const LAND_COLOR = 0xfff3df;
 
@@ -44,35 +46,46 @@ export interface Tambing {
   face: number;
   color: number;
 }
-const PIER = 1.6; // how far a pier sticks out
-const BERTH = 1.7; // from the pier's end to where a boat's centre stops
+const PIER = 2.2; // how far a pier sticks out
+const BERTH = 1.9; // from the pier's end to where a boat's centre stops
 const tambing = (name: string, village: number, edge: number, z: number, face: number, color: number): Tambing => ({
   name,
   village,
   x: edge + face * (PIER + BERTH),
   z,
-  pier: { x: edge + (face * PIER) / 2, z, w: PIER, d: 1.6 },
+  pier: { x: edge + (face * PIER) / 2, z, w: PIER, d: 2.2 },
   face,
   color,
 });
 /** Two on the land, and every village has one on its west face and one on its east face. */
 export const TAMBING: Tambing[] = [
-  ...[-8, 8].map((z, i) => tambing(`Darat ${i + 1}`, -1, LAND_X, z, 1, LAND_COLOR)),
+  ...[-10, 10].map((z, i) => tambing(`Darat ${i + 1}`, -1, LAND_X, z, 1, LAND_COLOR)),
   ...VILLAGES.flatMap((v, i) => {
-    const [west, east] = [[-13, -8], [7, 8], [-15, -12], [1, -1], [15, 16]][i]; // z of each, staggered so berths facing across a channel never meet
+    const [west, east] = [[-13.2, -9.3], [12.8, 8.8], [-17, -21.4], [-2.4, 1.9], [20.4, 16.1]][i]; // z of each: beside open deck, and staggered so berths facing across a channel never meet
     return [tambing(`${v.name} W`, i, v.x - v.w / 2, west, -1, v.color), tambing(`${v.name} E`, i, v.x + v.w / 2, east, 1, v.color)];
   }),
 ];
 /** Low walkways over the channels between groups: a boat passes under gently, a fast one hits it. */
 export const TITI: Box[] = [
-  { x: 28, z: -7, w: 1.2, d: 7 },
-  { x: 28, z: 7, w: 1.2, d: 7 },
-  { x: 13, z: -1, w: 1.2, d: 10 },
+  { x: 31, z: -9.5, w: 1.3, d: 10 },
+  { x: 37, z: 9.25, w: 1.3, d: 9.5 },
+  { x: 17, z: -0.5, w: 1.3, d: 14 },
 ];
 export const TITI_SLOW = 3.5;
 export const LAND: Box = { x: (LAND_X - HALF_W - 2) / 2, z: 0, w: HALF_W - (-LAND_X) + 2, d: HALF_D * 2 + 4 };
+const BANK: Box = { x: BANK_X + 5, z: 0, w: 10, d: HALF_D * 2 + 4 };
+/** Boats tied up along the wharf and the decks: solid, and only there to look at. Bow along the longer side. */
+export const MOORED: Box[] = [
+  { x: LAND_X + 0.8, z: 0.4, w: 1.6, d: 5.6 },
+  { x: LAND_X + 0.8, z: 20.5, w: 1.6, d: 5.6 },
+  { x: LAND_X + 0.8, z: -21, w: 1.6, d: 5.6 },
+  { x: 12.6, z: -20.3, w: 5.6, d: 1.6 },
+  { x: 13.2, z: 19.3, w: 5.6, d: 1.6 },
+  { x: 38.8, z: -16.9, w: 1.6, d: 4 },
+  { x: 38.8, z: -2.6, w: 1.6, d: 4 },
+];
 /** Everything a boat bumps into, besides the edges of the field. */
-export const SOLIDS: Box[] = [LAND, ...VILLAGES, ...TAMBING.map((t) => t.pier)];
+export const SOLIDS: Box[] = [LAND, BANK, ...VILLAGES, ...TAMBING.map((t) => t.pier), ...MOORED];
 
 export const inBox = (b: Box, x: number, z: number, pad = 0) => Math.abs(x - b.x) < b.w / 2 + pad && Math.abs(z - b.z) < b.d / 2 + pad;
 
@@ -118,19 +131,29 @@ export const clear = (x: number, z: number, r: number) => {
 /** The low titi a point is under, if any. */
 export const titiAt = (x: number, z: number) => TITI.find((t) => inBox(t, x, z, 0.4));
 
+/** Metres from a point to the nearest solid, negative inside one (as deep as it is in): the water art draws shallows and foam from it. */
+export const shore = (x: number, z: number) => {
+  let d = 99;
+  for (const b of SOLIDS) {
+    const [dx, dz] = [Math.abs(x - b.x) - b.w / 2, Math.abs(z - b.z) - b.d / 2];
+    d = Math.min(d, Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0));
+  }
+  return d;
+};
+
 /** The current, m/s toward +z: strong in the main channel, lazy among the villages (where rubbish piles up). */
 export const flow = (x: number) => (x < RIVER_X1 ? 0.7 : 0.22);
 
 // --- boats ---
-export const VMAX = 8;
-export const BOOST = 11.5;
-const ACCEL = 5;
-const COAST = 2.2; // slowing with the stick let go
+export const VMAX = 9.5;
+export const BOOST = 13.5;
+const ACCEL = 6;
+const COAST = 2.6; // slowing with the stick let go
 const YAW = 2.3; // fastest turn, rad/s
 const GRIP = 3.2; // how quickly sideways drift dies
-/** Bow and stern circles: a boat is 4.6 m long and 1.6 wide. */
-export const HULL_R = 0.85;
-export const HULL_OFF = 1.35;
+/** Bow and stern circles: a boat is 5.8 m long and 1.8 wide. */
+export const HULL_R = 0.95;
+export const HULL_OFF = 1.8;
 
 export interface Hull {
   x: number;
@@ -197,16 +220,16 @@ export const SEATS = 2;
 export const BENCH_SEATS = 4;
 /** Fare in B$, set by the trip's length, in half dollars: a short hop is about B$3, land to the back channel about B$8. */
 export function fare(from: Tambing, to: Tambing): number {
-  return Math.round((1 + Math.hypot(to.x - from.x, to.z - from.z) / 10) * 2) / 2;
+  return Math.round((1 + Math.hypot(to.x - from.x, to.z - from.z) / 12.5) * 2) / 2;
 }
-/** Where a customer at `from` wants to go: another group (or the other bank), at least 25 m off. `rnd` in [0, 1). */
+/** Where a customer at `from` wants to go: another group (or the other bank), at least 28 m off. `rnd` in [0, 1). */
 export function destination(from: number, rnd: number): number {
   const a = TAMBING[from];
-  const ok = TAMBING.map((_, i) => i).filter((i) => TAMBING[i].village !== a.village && Math.hypot(TAMBING[i].x - a.x, TAMBING[i].z - a.z) >= 25);
+  const ok = TAMBING.map((_, i) => i).filter((i) => TAMBING[i].village !== a.village && Math.hypot(TAMBING[i].x - a.x, TAMBING[i].z - a.z) >= 28);
   return ok[Math.floor(rnd * ok.length) % ok.length];
 }
 /** The tambing a boat at x, z is berthed at (within reach of its stop point), or -1. */
-export const berthAt = (x: number, z: number, reach = 2.6) => TAMBING.findIndex((t) => Math.hypot(t.x - x, t.z - z) < reach);
+export const berthAt = (x: number, z: number, reach = 2.7) => TAMBING.findIndex((t) => Math.hypot(t.x - x, t.z - z) < reach);
 /** The tambing nearest a swimmer. */
 export const nearestTambing = (x: number, z: number) => {
   let best = 0;
@@ -220,8 +243,8 @@ export const AI_STOPS = TAMBING.map((_, i) => i).filter((i) => TAMBING[i].villag
 /** The ship's hull as a box, at centre z. */
 export const shipBox = (z: number): Box => ({ x: LANE_X, z, w: SHIP.wid, d: SHIP.len });
 /** Where it enters (dir +1 sails toward +z) and where it is gone. */
-export const shipStart = (dir: number) => -dir * (HALF_D + SHIP.len / 2 + 2);
-export const shipGone = (z: number, dir: number) => dir * z > HALF_D + SHIP.len / 2 + 2;
+export const shipStart = (dir: number) => -dir * (HALF_D + SHIP.len / 2 + 9);
+export const shipGone = (z: number, dir: number) => dir * z > HALF_D + SHIP.len / 2 + 9;
 /** A wake line left behind at z, `age` s old: crossing it fast throws a passenger. */
 export const inWake = (wz: number, age: number, x: number, z: number) => Math.abs(z - wz) < 0.9 && Math.abs(x - LANE_X) < SHIP.wid / 2 + 1 + age * 1.6;
 export const WAKE_LIFE = 4;
@@ -235,7 +258,7 @@ export const BIG = new Set<Junk>(["log", "drum"]);
 export const junkKind = (r: number): Junk => (["bag", "bag", "bottle", "bottle", "box", "frond", "frond", "clump", "log", "drum"] as Junk[])[Math.floor(r * 10) % 10];
 /** Where a new piece enters upstream (top edge), thicker toward the villages: x from r in [0, 1). */
 export const junkX = (r: number) => {
-  const lanes = [[LAND_X + 2, RIVER_X1 - 1, 1], [17.5, 23.5, 1.4], [32.5, HALF_W - 1, 1.4]] as const; // the river, then the two back channels
+  const lanes = [[LAND_X + 2, RIVER_X1 - 1, 1], [19, 29, 1.2], [39.8, BANK_X - 1, 1.2]] as const; // the river, then the two back channels
   const total = lanes.reduce((s, l) => s + (l[1] - l[0]) * l[2], 0);
   let u = r * total;
   for (const [a, b, k] of lanes) {

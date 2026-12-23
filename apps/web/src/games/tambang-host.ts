@@ -10,16 +10,17 @@ import { tag, type Tag } from "../kit/tag";
 import type { Player, Room } from "../net";
 import { TEAM_COLORS, TEAM_NAMES, lamps } from "./ayam-art";
 import type { Cleanup, Finish, Options } from "./index";
-import { SEAT_AT, boat as makeBoat, crate as makeCrate, junkParts, land, pier, piles, ship as makeShip, titi, village, water } from "./tambang-art";
+import { BOW_Z, DRIVER_Z, PIER_Y, SEAT_AT, boat as makeBoat, crate as makeCrate, junkParts, scenery, ship as makeShip, water } from "./tambang-art";
 import {
-  AI_STOPS, BENCH_SEATS, BIG, BOOST, HALF_D, HALF_W, HULL_R, JUNK_R, LAND_X, LANE_X, RIVER_X1, SEATS, SHIP, TAMBING, TITI_SLOW, VILLAGES, VMAX, WAKE_FAST, WAKE_LIFE,
-  berthAt, destination, end, flow, hullWalls, inBox, inWake, junkKind, junkX, nearestTambing, push, shipBox, shipGone, shipStart, steer, titiAt,
+  AI_STOPS, BANK_X, BENCH_SEATS, BIG, BOOST, HALF_D, HALF_W, HULL_R, JUNK_R, LAND_X, LANE_X, RIVER_X1, SEATS, SHIP, TAMBING, TITI_SLOW, VMAX, WAKE_FAST, WAKE_LIFE,
+  berthAt, destination, end, fare, flow, hullWalls, inBox, inWake, junkKind, junkX, nearestTambing, push, shipBox, shipGone, shipStart, steer, titiAt,
   type Hull, type Junk,
 } from "./tambang-map";
 
 const ROUND = 180;
-const SEAT = 0.395; // a passenger's hips over the bottom boards
-const TILT = 0.5; // a little more top-down than Ayam Rush: the river is wide
+const SEAT = 0.6; // a passenger's hips over the waterline
+const TALL = 1.3; // people are drawn this much over life size: the river is 100 m wide on the screen
+const TILT = 0.72; // low enough to see walls, verandas and faces; a house hides little water behind it
 const FOV = 30;
 const DOCK_V = 1.5; // slower than this beside a tambing (or a swimmer) and you stop for them...
 const DOCK_T = 0.4; // ...for this long
@@ -30,7 +31,7 @@ const BOOST_T = 1;
 const BOOST_CD = 5;
 const HON_CD = 3;
 const HIT = 3; // m/s closing speed: a bump this hard throws the passengers of the boat that got hit
-const JUNK_N = 40;
+const JUNK_N = 46;
 const AI_N = 3;
 const SHIRTS = [0xf2727a, 0x5fd6a4, 0xffd661, 0x7fb8d8, 0xc9b6f2, 0xfff3df, 0xff9f43, 0xa8e06a];
 const SPLASH = ["Byur!", "Splash!", "Alamak!", "Adoi!"];
@@ -119,34 +120,32 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   let over = false;
   let quiet = false; // test hook: no random customers, rubbish, ships, crates or AI
   st.ground.position.y = -3;
+  st.shadowReach(Math.hypot(HALF_W, HALF_D) + 2);
+  Object.assign(scene.fog as THREE.Fog, { near: 170, far: 420 }); // the long lens stands ~110 m off: no haze over the river
 
   // --- the set ---
   const sea = water(scene);
-  land(scene);
+  const set = scenery(scene);
   const fill = new THREE.HemisphereLight(0xa8c4ff, 0x6a5a48, 0); // the moon on open water: at night logs and swimmers still show
   scene.add(fill);
-  VILLAGES.forEach((v, i) => scene.add(village(v, i + 1)));
-  TAMBING.forEach((t) => scene.add(pier(t)));
-  piles(scene, VILLAGES, TAMBING);
-  titi(scene);
   TAMBING.forEach((t) => {
-    const s = tag(1.25);
+    const s = tag(1.45);
     s.set(t.name, hex(tone(t.color).getHex()));
-    s.sprite.position.set(t.pier.x, 3.2, t.pier.z - t.pier.d / 2);
+    s.sprite.position.set(t.pier.x, 0.6, t.pier.z + t.pier.d / 2 + 1.1); // below the pier: customers' tags float above it
     scene.add(s.sprite);
   });
   // where your passengers want to go: a ring at the berth, in your colour
   const marks = TAMBING.map((t) => {
-    const m = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.85, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
-    m.position.set(t.x, 0.12, t.z);
+    const m = new THREE.Mesh(new THREE.RingGeometry(1.8, 2.2, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    m.position.set(t.x, 0.2, t.z);
     m.visible = false;
     scene.add(m);
     return m;
   });
   // a pale pulse at every tambing where someone waits: customers are small from across the room
   const beacons = TAMBING.map((t) => {
-    const m = new THREE.Mesh(new THREE.CircleGeometry(1.3, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: tone(0xfff3df), transparent: true, depthWrite: false }));
-    m.position.set(t.x, 0.11, t.z);
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1.6, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: tone(0xfff3df), transparent: true, depthWrite: false }));
+    m.position.set(t.x, 0.18, t.z);
     m.visible = false;
     scene.add(m);
     return m;
@@ -156,9 +155,9 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     .then((k) => {
       if (gone) return;
       const place = (x: number, z: number, ry = 0, s = 1) => new THREE.Matrix4().makeRotationY(ry).scale(new THREE.Vector3(s, s, s)).setPosition(x, 0.9, z);
-      scene.add(k.many("tree", [-19, -11.5, -4, 4, 11.5, 19].map((z, i) => place(-33.1, z, i * 1.7, 0.9))));
-      scene.add(k.many("lantern", [-12, -4, 4, 12].map((z) => place(-30.8, z))));
-      scene.add(k.many("bush", [-21, -13.5, -6, 6, 13.5, 21].map((z, i) => place(-36.9, z + 1.5, i))));
+      // coconut palms: along the promenade, round the mosque, behind the shops
+      const palms: [number, number][] = [[-44.2, -30], [-44.2, -38], [-44.2, -46], [-50.4, -34], [-50.4, -42], [-44.2, -21.5], [-44.2, -8.6], [-44.2, 7.6], [-44.2, 13.6], [-44.2, 26], [-50.4, -26.4], [-50.6, -9.2], [-63.5, -24], [-64, -14], [-66, -20], [-64, -5], [-62, 6]];
+      scene.add(k.many("tree", palms.map(([x, z], i) => place(x, z, i * 1.7, 1 + (i % 3) * 0.1))));
     })
     .catch((e) => console.error("kit failed to load", e));
 
@@ -173,18 +172,21 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     el.addEventListener("animationend", () => el.remove());
     root.append(el);
   };
-  const splash = (x: number, z: number, n = 18) => foam.burst(v3.set(x, 0.1, z), tone(0xeaf6f4), { n, speed: 2.2, up: 3.2, life: 0.7 });
+  const splash = (x: number, z: number, n = 18) => {
+    sea.foam(x, z, 0.8 + n * 0.05, 1);
+    foam.burst(v3.set(x, 0.1, z), tone(0xeaf6f4), { n, speed: 2.2, up: 3.2, life: 0.7 });
+  };
 
   // --- boats ---
   const boats: Boat[] = [];
   const byId = new Map<string, Boat>();
-  const ringGeo = new THREE.RingGeometry(2.3, 2.7, 40).rotateX(-Math.PI / 2);
+  const ringGeo = new THREE.RingGeometry(3.05, 3.4, 48).rotateX(-Math.PI / 2);
   const addBoat = (x: number, z: number, h: number, color: number, stripe: number, who?: Player, team = -1): Boat => {
-    const { g, bench2 } = makeBoat(color, stripe);
+    const { g, bench2 } = makeBoat(color, stripe, !who);
     const driver = buddy({ shirt: who ? stripe : 0xb8c0c8, shorts: 0x4a4650, cap: who ? color : 0x3a3640 });
-    driver.root.position.set(0, -0.02, -1.75);
-    driver.root.scale.setScalar(1.05);
-    sit(driver, 0.34);
+    driver.root.position.set(0, 0, DRIVER_Z);
+    driver.root.scale.setScalar(TALL * 0.95);
+    sit(driver, 0.52);
     driver.armR.rotation.x = -0.5;
     driver.armL.rotation.x = -0.35;
     driver.foreL.rotation.x = driver.foreR.rotation.x = -0.9;
@@ -192,7 +194,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     g.rotation.order = "YXZ";
     const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: tone(stripe), transparent: true, opacity: who ? 0.75 : 0, depthWrite: false }));
     ring.visible = !!who;
-    const pin = tag(1.1);
+    const pin = tag(1.4);
     scene.add(g, ring, pin.sprite);
     const b: Boat = {
       hull: { x, z, h, vx: 0, vz: 0, w: 0 }, g, bench2, driver, ring, who, team, color,
@@ -208,7 +210,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     const n = byId.size;
     const team = teams ? n % 2 : -1;
     const pc = tone(p.color).getHex();
-    const b = addBoat(-22 + (n % 4) * 4.5, 10 + Math.floor(n / 4) * 6, Math.PI, team >= 0 ? TEAM_COLORS[team] : pc, pc, p, team);
+    const b = addBoat(-30 + (n % 4) * 5, 11 + Math.floor(n / 4) * 8, Math.PI, team >= 0 ? TEAM_COLORS[team] : pc, pc, p, team);
     byId.set(p.id, b);
     sync(b);
   };
@@ -251,14 +253,12 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   // --- customers ---
   const custs: Cust[] = [];
   const spawnCust = (at: number, to = destination(at, Math.random())) => {
-    const fig = buddy({ shirt: pick(SHIRTS), shorts: pick([0x4a4650, 0x6b5a45, 0x2f5fa8]), skin: pick([0xd09468, 0xb97a55, 0xe0a87a]) });
-    fig.root.scale.setScalar(1.1);
-    const t = tag(1.6);
+    const fig = buddy({ shirt: pick(SHIRTS), shorts: pick([0x4a4650, 0x6b5a45, 0x2f5fa8]), skin: pick([0xd09468, 0xb97a55, 0xe0a87a]), ...pick([{}, { stripes: 0xf4eee0 }, { cap: 0xf4eee0 }, { towel: 0xf4eee0 }]) });
+    fig.root.scale.setScalar(TALL);
+    const t = tag(1.75);
     scene.add(fig.root, t.sprite);
     const c: Cust = { fig, tag: t, state: "wait", at, to, fare: 0, x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, t: 0, wave: 0 };
-    const a = TAMBING[at];
-    const b = TAMBING[to];
-    c.fare = Math.round((1 + Math.hypot(b.x - a.x, b.z - a.z) / 10) * 2) / 2;
+    c.fare = fare(TAMBING[at], TAMBING[to]);
     custs.push(c);
     return c;
   };
@@ -274,7 +274,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     c.boat = b;
     c.fig.root.removeFromParent();
     b.g.add(c.fig.root);
-    c.fig.root.scale.setScalar(0.95);
+    c.fig.root.scale.setScalar(TALL * 0.92);
     sit(c.fig, SEAT);
     c.fig.armL.rotation.x = c.fig.armR.rotation.x = -0.4;
     c.fig.foreL.rotation.x = c.fig.foreR.rotation.x = -0.9; // hands on the knees
@@ -290,9 +290,9 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       c.fig.root.getWorldPosition(v3);
       c.fig.root.removeFromParent();
       scene.add(c.fig.root);
-      c.fig.root.scale.setScalar(1.1);
+      c.fig.root.scale.setScalar(TALL);
       c.fig.root.rotation.set(0, Math.random() * 6, 0);
-      Object.assign(c, { state: "fly", boat: undefined, x: v3.x, z: v3.z, y: 0.9, vx: b.hull.vx * 0.4 + dx * rand(2.5, 4) + rand(-1, 1), vz: b.hull.vz * 0.4 + dz * rand(2.5, 4) + rand(-1, 1), vy: rand(3.5, 5), t: 0 });
+      Object.assign(c, { state: "fly", boat: undefined, x: v3.x, z: v3.z, y: 0.9, vx: b.hull.vx * 0.4 + dx * rand(3.4, 5) + rand(-1, 1), vz: b.hull.vz * 0.4 + dz * rand(3.4, 5) + rand(-1, 1), vy: rand(3.5, 5), t: 0 });
     }
     pop(b.hull.x, 2, b.hull.z, pick(SPLASH), "#cfe6ff");
     sfx.play("whoosh");
@@ -320,7 +320,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     let x = 0;
     let z = 0;
     for (let k = 0; k < 20; k++) {
-      x = rand(LAND_X + 2, HALF_W - 1);
+      x = rand(LAND_X + 2, BANK_X - 1);
       z = rand(-HALF_D + 1, HALF_D - 1);
       const p = { x, z };
       if (!push(p, 1.4)) break;
@@ -331,15 +331,14 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
   const v3b = new THREE.Vector3();
-  const big = new THREE.Vector3(1.5, 1.5, 1.5); // drawn a bit larger than it bumps: readable from across the room
+  const big = new THREE.Vector3(1.7, 1.7, 1.7); // drawn a bit larger than it bumps: readable from across the room
 
   // --- the cruise ship and its wake ---
   const liner = makeShip();
   liner.visible = false;
   scene.add(liner);
   const ship = { on: false, z: 0, dir: 1, next: 22, warn: 0 };
-  const wakes: { z: number; age: number; m: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> }[] = [];
-  const wakeGeo = new THREE.PlaneGeometry(1, 1.4).rotateX(-Math.PI / 2);
+  const wakes: { z: number; age: number }[] = [];
   let wakeT = 0;
   const warnMat = new THREE.MeshBasicMaterial({ color: tone(0xff5a5a), transparent: true, opacity: 0.5, depthWrite: false });
   const warnMesh = new THREE.Mesh(new THREE.PlaneGeometry(SHIP.wid, 6).rotateX(-Math.PI / 2), warnMat);
@@ -354,7 +353,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     ship.dir = dir;
     ship.warn = 3;
     warnMesh.visible = true;
-    warnMesh.position.set(LANE_X, 0.13, -dir * (HALF_D - 3));
+    warnMesh.position.set(LANE_X, 0.22, -dir * (HALF_D - 3));
     sfx.play("horn", { pitch: 0.45, vol: 1.2 });
     pop(LANE_X, 2, -dir * (HALF_D - 4), "Kapal! Ship!", "#ff9a9a");
   };
@@ -363,7 +362,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
   const box = makeCrate();
   box.visible = false;
   scene.add(box);
-  const crateTag = tag(0.8);
+  const crateTag = tag(1.2);
   crateTag.set("+2 seats", "#ffd661");
   crateTag.sprite.visible = false;
   scene.add(crateTag.sprite);
@@ -372,7 +371,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     Object.assign(bench, { on: true, x, z });
     box.visible = crateTag.sprite.visible = true;
     box.position.set(x, 0, z);
-    crateTag.sprite.position.set(x, 1.8, z);
+    crateTag.sprite.position.set(x, 2.5, z);
   };
 
   // --- HUD and clock ---
@@ -496,7 +495,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       return [0, 0];
     }
     // a ship in the lane ahead: hold back until it has passed
-    if (ship.on && Math.sign(t.x - LANE_X) !== Math.sign(b.hull.x - LANE_X) && Math.abs(b.hull.x - LANE_X) < 12 && Math.abs(b.hull.x - LANE_X) > 5 && Math.abs(ship.z - b.hull.z) < SHIP.len / 2 + 8) return [0, 0];
+    if (ship.on && Math.sign(t.x - LANE_X) !== Math.sign(b.hull.x - LANE_X) && Math.abs(b.hull.x - LANE_X) < 13 && Math.abs(b.hull.x - LANE_X) > 6 && Math.abs(ship.z - b.hull.z) < SHIP.len / 2 + 8) return [0, 0];
     let a = Math.atan2(dx, dz);
     let thr = d < 7 ? 0.3 : 0.65;
     if (ai.swerve > 0) (ai.swerve -= h), (a += 1.2), (thr = 0.4);
@@ -614,7 +613,8 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     const now = performance.now();
     calls = st.renderer.info.render.calls;
     st.renderer.info.reset();
-    sea.update(t);
+    sea.update(dt, t);
+    set.update(dt, t, st.dark());
     if (finish && !over) {
       const el = Math.min(ROUND, (now - t0) / 1000);
       const left = Math.ceil(ROUND - el);
@@ -690,9 +690,9 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       }
       // a swimmer beside a slow boat climbs in
       if (v < DOCK_V + 0.3)
-        for (const c of custs) if (c.state === "swim" && b.riders.length < seats(b) && Math.hypot(c.x - b.hull.x, c.z - b.hull.z) < 2.4) board(b, c), pop(c.x, 1.8, c.z, "Naik!", b.who.color);
+        for (const c of custs) if (c.state === "swim" && b.riders.length < seats(b) && Math.hypot(c.x - b.hull.x, c.z - b.hull.z) < 2.9) board(b, c), pop(c.x, 1.8, c.z, "Naik!", b.who.color);
       // the extra bench
-      if (bench.on && Math.hypot(bench.x - b.hull.x, bench.z - b.hull.z) < 2) {
+      if (bench.on && Math.hypot(bench.x - b.hull.x, bench.z - b.hull.z) < 2.6) {
         bench.on = false;
         box.visible = crateTag.sprite.visible = false;
         bench.next = rand(25, 35);
@@ -720,9 +720,9 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       if (c.state === "wait") {
         const tb = TAMBING[c.at];
         const k = custs.filter((o) => o.state === "wait" && o.at === c.at).indexOf(c);
-        c.x = tb.pier.x + tb.face * 0.35 - tb.face * k * 0.55;
+        c.x = tb.pier.x + tb.face * 0.55 - tb.face * k * 0.6;
         c.z = tb.pier.z + 0.3 - k * 0.25;
-        f.root.position.set(c.x, 0.87, c.z);
+        f.root.position.set(c.x, PIER_Y, c.z);
         f.root.rotation.y = tb.face > 0 ? Math.PI / 2 : -Math.PI / 2;
         const wave = c.wave > 0 || Math.sin(t * 2 + c.at) > 0.6;
         f.armR.rotation.x = wave ? -2.7 + Math.sin(t * 14) * 0.3 : 0;
@@ -747,7 +747,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
         f.root.position.set(c.x, c.y, c.z);
         f.root.rotation.x += dt * 9;
         f.armL.rotation.x = f.armR.rotation.x = -2.8;
-        if (c.y < -0.85 && c.vy < 0) {
+        if (c.y < -1 && c.vy < 0) {
           c.state = "swim";
           c.t = 0;
           f.root.rotation.set(0, Math.random() * 6, 0);
@@ -772,9 +772,10 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
           f.root.rotation.y = Math.atan2(tb.x - c.x, tb.z - c.z);
         }
         push(c, 0.4);
-        f.root.position.set(c.x, -1.45 + Math.sin(t * 3 + c.x) * 0.06, c.z);
+        f.root.position.set(c.x, -1.7 + Math.sin(t * 3 + c.x) * 0.06, c.z);
         f.armL.rotation.x = -2.6 + Math.sin(t * 9) * 0.5;
         f.armR.rotation.x = -2.6 - Math.sin(t * 9) * 0.5;
+        sea.foam(c.x, c.z, 0.9, 0.42 + 0.12 * Math.sin(t * 5));
         if (Math.random() < dt * 2) foam.burst(v3.set(c.x, 0.05, c.z), tone(0xeaf6f4), { n: 2, speed: 0.6, up: 0.6, life: 0.4 });
       }
       // the tag: where they want to go (waiting and swimming only: riders' stops are the rings)
@@ -782,7 +783,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       c.tag.sprite.visible = show;
       if (show) {
         c.tag.set(`${TAMBING[c.to].name} $${c.fare}`, hex(tone(TAMBING[c.to].color).getHex()));
-        c.tag.sprite.position.set(c.x, c.state === "swim" ? 1.6 : 3.4, c.z);
+        c.tag.sprite.position.set(c.x, c.state === "swim" ? 1.8 : 4.4, c.z);
       }
     }
     beacons.forEach((m, i) => {
@@ -882,14 +883,11 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       liner.position.set(LANE_X, Math.sin(t * 0.8) * 0.04, ship.z);
       wakeT -= dt;
       if (wakeT <= 0) {
-        wakeT = 0.35;
-        const m = new THREE.Mesh(wakeGeo, new THREE.MeshBasicMaterial({ color: tone(0xf4fbfa), transparent: true, depthWrite: false }));
+        wakeT = 0.3;
         const wz = ship.z - ship.dir * (SHIP.len / 2);
-        if (Math.abs(wz) < HALF_D) {
-          scene.add(m);
-          wakes.push({ z: wz, age: 0, m });
-        }
+        if (Math.abs(wz) < HALF_D) wakes.push({ z: wz, age: 0 });
       }
+      for (let k = 0; k < 9; k++) for (const s of [-1, 1]) sea.foam(LANE_X + s * (SHIP.wid / 2) * Math.min(1, 0.25 + k * 0.32), ship.z + ship.dir * (SHIP.len / 2 - k * 3.2), 1.1, 0.85 - k * 0.06); // the bow wave runs back along her sides
       if (Math.random() < dt * 20) foam.burst(v3.set(LANE_X + rand(-3, 3), 0.1, ship.z + ship.dir * (SHIP.len / 2 - 1)), tone(0xeaf6f4), { n: 3, speed: 1.5, up: 1.5, life: 0.6 });
       if (shipGone(ship.z, ship.dir)) {
         ship.on = false;
@@ -900,14 +898,15 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     for (let i = wakes.length - 1; i >= 0; i--) {
       const w = wakes[i];
       w.age += dt;
-      w.m.position.set(LANE_X, 0.1, w.z);
-      w.m.scale.set(SHIP.wid + 2 + w.age * 3.2, 1, 1);
-      w.m.material.opacity = 0.55 * Math.max(0, 1 - w.age / (WAKE_LIFE + 1));
-      if (w.age > WAKE_LIFE + 1) {
-        w.m.removeFromParent();
-        w.m.material.dispose();
+      // exactly the water `inWake` calls rough: two crests that open out, churned white between them
+      const half = SHIP.wid / 2 + 1 + w.age * 1.6;
+      const k = 1 - w.age / WAKE_LIFE;
+      if (k <= 0) {
         wakes.splice(i, 1);
+        continue;
       }
+      for (const s of [-1, 1]) sea.foam(LANE_X + s * (half - 0.7), w.z, 1.4, 0.35 + 0.65 * k);
+      for (let x = -half + 2; x < half - 1; x += 1.6) sea.foam(LANE_X + x, w.z, 1.5, 0.6 * k * (0.6 + 0.4 * Math.sin(x * 3 + w.z * 5)));
     }
 
     // the extra bench crate
@@ -929,7 +928,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       if (bench.z > HALF_D - 2) bench.z = -HALF_D + 3;
       box.position.set(bench.x, Math.sin(t * 2) * 0.08, bench.z);
       box.rotation.y = t * 0.6;
-      crateTag.sprite.position.set(bench.x, 1.9, bench.z);
+      crateTag.sprite.position.set(bench.x, 2.5, bench.z);
       const ring = box.getObjectByName("ring")!;
       ring.scale.setScalar(1 + 0.15 * Math.sin(t * 5));
     }
@@ -945,24 +944,31 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
       const duck = !!titiAt(hx.x, hx.z);
       b.driver.chest.rotation.x = duck ? 1.1 : 0.06;
       for (const c of b.riders) c.fig.chest.rotation.x = duck ? 1.1 : 0;
-      b.ring.position.set(hx.x, 0.08, hx.z);
+      b.ring.position.set(hx.x, 0.2, hx.z);
       b.ring.material.opacity = b.who ? 0.55 + (b.boost > 0 ? 0.4 : 0) : 0;
+      const [hs, hc] = [Math.sin(hx.h), Math.cos(hx.h)];
+      if (v > 0.8) {
+        // the wake: churned white behind the propeller, a thinner line off each side of the bow
+        const k = Math.min(1, v / VMAX);
+        sea.foam(hx.x - hs * (BOW_Z + 0.3), hx.z - hc * (BOW_Z + 0.3), 0.75 + k * 0.5, 0.3 + 0.7 * k);
+        for (const s of [-1, 1]) for (const [f, o] of [[1.9, 0.8], [0.4, 1.35], [-1.2, 1.8]]) sea.foam(hx.x + hs * f + hc * o * s, hx.z + hc * f - hs * o * s, 0.65, 0.62 * k);
+      }
       if (v > 1.2 && Math.random() < dt * (8 + v * 3)) {
-        const sx = hx.x - Math.sin(hx.h) * 2.5;
-        const sz = hx.z - Math.cos(hx.h) * 2.5;
+        const sx = hx.x - hs * (BOW_Z + 0.3);
+        const sz = hx.z - hc * (BOW_Z + 0.3);
         foam.burst(v3.set(sx, 0.1, sz), tone(0xeaf6f4), { n: 2 + (b.boost > 0 ? 3 : 0), speed: 0.8, up: 0.8 + v * 0.1, life: 0.6 });
       }
       if (v > 5 && Math.random() < dt * 10) {
         const s = Math.random() < 0.5 ? -1 : 1;
-        foam.burst(v3.set(hx.x + Math.sin(hx.h) * 1.8 + Math.cos(hx.h) * 0.7 * s, 0.2, hx.z + Math.cos(hx.h) * 1.8 - Math.sin(hx.h) * 0.7 * s), tone(0xffffff), { n: 2, speed: 1.4, up: 1.5, life: 0.4 });
+        foam.burst(v3.set(hx.x + hs * 2 + hc * 0.75 * s, 0.25, hx.z + hc * 2 - hs * 0.75 * s), tone(0xffffff), { n: 2, speed: 1.4, up: 1.5, life: 0.4 });
       }
-      if (b.foul > 0 && Math.random() < dt * 10) foam.burst(v3.set(hx.x - Math.sin(hx.h) * 2.4, 0.3, hx.z - Math.cos(hx.h) * 2.4), tone(0x7aa84a), { n: 2, speed: 1, up: 1.4, life: 0.5 });
+      if (b.foul > 0 && Math.random() < dt * 10) foam.burst(v3.set(hx.x - hs * BOW_Z, 0.3, hx.z - hc * BOW_Z), tone(0x7aa84a), { n: 2, speed: 1, up: 1.4, life: 0.5 });
       if (b.who) {
         b.pinT -= dt;
         const dests = [...new Set(b.riders.map((c) => TAMBING[c.to].name))];
         const text = b.pinT > 0 ? b.who.name : dests.length ? `→ ${dests.join(" · ")}` : "";
         b.pin.sprite.visible = !!text;
-        if (text) b.pin.set(text, b.who.color), b.pin.sprite.position.set(hx.x, 3.2, hx.z);
+        if (text) b.pin.set(text, b.who.color), b.pin.sprite.position.set(hx.x, 3.8, hx.z);
       }
     }
     if (finish) drawHud(), seeThrough([hud, clock], camera, boats.filter((b) => b.who).map((b) => b.g.position), 2);
@@ -1014,6 +1020,7 @@ export function river(root: HTMLElement, room: Room, finish: Finish | undefined,
     observer.disconnect();
     fx.dispose();
     foam.dispose();
+    sea.dispose();
     st.dispose();
     hud.remove();
     clock.remove();

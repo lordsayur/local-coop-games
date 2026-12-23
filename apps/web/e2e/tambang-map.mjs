@@ -2,7 +2,7 @@
 // Needs a Node that runs .ts directly (22.18+). Every tambing is a berth in open water that a boat can reach from every
 // other, destinations are far enough and never the same group, fares grow with distance, the walls stop a boat, and the ship lane is clear water.
 import assert from "node:assert/strict";
-import { AI_STOPS, HALF_D, HALF_W, HULL_R, LANE_X, LAND_X, SHIP, TAMBING, TITI, VILLAGES, VMAX, berthAt, clear, destination, end, fare, hullWalls, inWake, junkX, push, shipBox, steer, titiAt } from "../src/games/tambang-map.ts";
+import { AI_STOPS, HALF_D, HALF_W, HULL_R, LANE_X, LAND_X, MOORED, RIVER_X1, SHIP, TAMBING, TITI, VILLAGES, VMAX, berthAt, clear, destination, end, fare, hullWalls, inWake, junkX, push, shipBox, steer, titiAt } from "../src/games/tambang-map.ts";
 
 assert.equal(VILLAGES.length, 5, "five Kampong Ayer groups");
 assert.equal(TAMBING.length, 12, "two on land, two per village");
@@ -15,7 +15,7 @@ VILLAGES.forEach((_, i) => {
 for (const t of TAMBING) {
   assert.ok(clear(t.x, t.z, HULL_R + 0.2), `${t.name}: the berth is not open water`);
   assert.equal(berthAt(t.x, t.z), TAMBING.indexOf(t));
-  for (const o of TAMBING) if (o !== t) assert.ok(Math.hypot(o.x - t.x, o.z - t.z) > 4, `${t.name} and ${o.name} berths overlap`);
+  for (const o of TAMBING) if (o !== t) assert.ok(Math.hypot(o.x - t.x, o.z - t.z) > 5.4, `${t.name} and ${o.name} berths overlap`);
 }
 
 // reachable: flood the water on a 0.5 m grid (cells a hull fits in, titi are open) from the first berth
@@ -38,13 +38,13 @@ for (const t of TAMBING) assert.ok(seen.has(key(ci(t.x), cj(t.z))), `${t.name} c
 for (const b of TITI) assert.ok(seen.has(key(ci(b.x), cj(b.z))), `the titi at ${b.x},${b.z} is not over open water`);
 assert.ok(titiAt(TITI[0].x, TITI[0].z));
 
-// destinations: never the same group, at least 25 m, every tambing has some; fares grow with distance
+// destinations: never the same group, at least 28 m, every tambing has some; fares grow with distance
 for (let i = 0; i < TAMBING.length; i++)
   for (const r of [0, 0.3, 0.6, 0.99]) {
     const d = destination(i, r);
     assert.ok(d >= 0 && d < TAMBING.length, `${TAMBING[i].name} has nowhere to send customers`);
     assert.notEqual(TAMBING[d].village, TAMBING[i].village);
-    assert.ok(Math.hypot(TAMBING[d].x - TAMBING[i].x, TAMBING[d].z - TAMBING[i].z) >= 25);
+    assert.ok(Math.hypot(TAMBING[d].x - TAMBING[i].x, TAMBING[d].z - TAMBING[i].z) >= 28);
   }
 const f = TAMBING.map((t) => fare(TAMBING[0], t));
 assert.ok(fare(TAMBING[0], TAMBING.at(-1)) > fare(TAMBING[0], TAMBING[2]), "a longer trip pays more");
@@ -68,8 +68,12 @@ assert.ok(Math.max(...f) <= 9 && Math.min(...f.filter((x, i) => TAMBING[i].villa
 // the ship lane is open water end to end, and a wake line widens as it ages
 for (let z = -HALF_D + 4; z < HALF_D - 4; z += 1) assert.ok(clear(LANE_X, z, SHIP.wid / 2), `the ship lane is blocked at z ${z}`);
 assert.ok(!push({ x: LANE_X, z: 0 }, 1, [shipBox(40)]), "a ship off the field blocks nothing");
-assert.ok(!inWake(0, 0, LANE_X + 7, 0) && inWake(0, 3, LANE_X + 7, 0));
+assert.ok(!inWake(0, 0, LANE_X + 7.5, 0) && inWake(0, 3, LANE_X + 7.5, 0));
+// the river is roomy: 18 m of open water beside the ship lane, channels a boat can turn round in, nothing moored in a berth
+assert.ok(RIVER_X1 - LANE_X - SHIP.wid / 2 >= 18, "the river is tight beside the ship");
+assert.ok(VILLAGES[2].x - VILLAGES[2].w / 2 - (VILLAGES[0].x + VILLAGES[0].w / 2) >= 12, "the inner channel is tight");
+for (const m of MOORED) for (const t of TAMBING) assert.ok(Math.hypot(Math.max(0, Math.abs(m.x - t.x) - m.w / 2), Math.max(0, Math.abs(m.z - t.z) - m.d / 2)) > 1.5, `a moored boat is in ${t.name}'s berth`);
 // the AI taxis only run between stops in plain sight of each other across the river
-for (const a of AI_STOPS) assert.ok(TAMBING[a].x < 8, "an AI stop is off the main river");
+for (const a of AI_STOPS) assert.ok(TAMBING[a].x < RIVER_X1, "an AI stop is off the main river");
 for (const r of [0, 0.25, 0.5, 0.75, 0.999]) assert.ok(clear(junkX(r), -HALF_D + 1, 0.4), `rubbish enters inside something at ${junkX(r)}`);
 console.log("tambang-map: ok");

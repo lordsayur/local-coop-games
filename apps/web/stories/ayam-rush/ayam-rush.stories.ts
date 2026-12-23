@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
 import { expect, waitFor } from "storybook/test";
-import { BOULDER, PENS, clear } from "../../src/games/ayam-map";
+import { BOULDER, PENS, clear, penSlot } from "../../src/games/ayam-map";
 import { ayamRush } from "../../src/games/ayam-rush";
 import { quality } from "../../src/kit";
 import { scene, sceneOf, type SceneOptions } from "../harness";
@@ -53,7 +53,8 @@ type Hooks = {
   teleport(id: string, x: number, z: number): void;
   face(id: string, ry: number): void;
   surface(id: string): string;
-  hens(): { x: number; z: number; y: number; state: string; team: number; stun: number }[];
+  hens(): { x: number; z: number; y: number; state: string; team: number; stun: number; gold: boolean }[];
+  dark(): number;
   park(i: number, x: number, z: number, stun?: number): void;
   hops(): number;
   give(id: string, i: number): void;
@@ -83,6 +84,47 @@ export const LastCall: Story = {
     expect(sceneOf(canvasElement).results).toBeUndefined();
     lcg().warp(20);
     await until(() => expect(sceneOf(canvasElement).title).toBe("Team Biru wins! 10 to 9"), { timeout: SLOW });
+  },
+};
+
+/**
+ * The last 45 s: night falls and the golden chicken lands in the middle of the road. Three points for the coop it is
+ * carried to, three off when it is flushed out again. And a scoreboard with a player behind it turns see-through.
+ */
+export const Golden: Story = {
+  args: { players: 2 },
+  play: async ({ canvasElement }) => {
+    const [a, b] = sceneOf(canvasElement).pads;
+    await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 });
+    const [A, B] = [a.player.id, b.player.id];
+    const gold = () => lcg().hens().find((c) => c.gold);
+    expect(gold()).toBeUndefined();
+    lcg().rain(false);
+    lcg().warp(105);
+    await until(() => expect(gold()?.state).toBe("loose"), { timeout: SLOW });
+    expect(Math.abs(gold()!.x)).toBeLessThan(3); // as far from one yard as from the other
+    expect(lcg().dark()).toBeGreaterThan(0.6);
+    expect(noteText(a)).toBe("Golden chicken! +3");
+    const pen = PENS[0];
+    lcg().give(A, 19);
+    lcg().teleport(A, pen.x + 3.4, pen.z);
+    a.stick(0, -1, 0);
+    await until(() => expect(lcg().score()[0]).toBe(3), { timeout: SLOW });
+    a.rest(0);
+    expect(noteText(a)).toBe("Golden! +3");
+    lcg().warp(5); // it settles down...
+    const roost = penSlot(0, 0);
+    await until(() => expect(Math.hypot(gold()!.x - roost.x, gold()!.z - roost.z)).toBeLessThan(0.1), { timeout: SLOW });
+    const h = gold()!;
+    lcg().teleport(B, h.x + 4.05, Math.min(pen.z + 0.5, Math.max(pen.z - 0.5, h.z)));
+    lcg().face(B, -Math.PI / 2);
+    await b.tap("Pounce"); // ...and is raided
+    await until(() => expect(lcg().score()[0]).toBe(0), { timeout: SLOW });
+    const pill = () => canvasElement.querySelector(".hud .team")!.classList.contains("behind");
+    lcg().teleport(A, -5.5, -19);
+    await until(() => expect(pill()).toBe(true), { timeout: SLOW });
+    for (const id of [A, B]) lcg().teleport(id, -12, 0);
+    await until(() => expect(pill()).toBe(false), { timeout: SLOW });
   },
 };
 

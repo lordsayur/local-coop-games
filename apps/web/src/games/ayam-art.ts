@@ -88,15 +88,15 @@ const ZINC = clay(0xffffff, { vertexColors: true, map: ribs, roughness: 0.55, me
 const GLOSS = clay(0xffffff, { vertexColors: true, roughness: 0.35, sheen: 0, bump: 0, clearcoat: 0.5, clearcoatRoughness: 0.3 }); // car paint, glass, glazed jars
 const WIRE = clay(0xffffff, { map: wireTex, roughness: 0.6, metalness: 0.2, sheen: 0, bump: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide });
 /** Window panes and lamp bulbs: dark glass by day, warm light in the evening (`lamps`). */
-const GLOW = new THREE.MeshStandardMaterial({ color: 0x4a5a5e, roughness: 0.25, emissive: 0xffc067, emissiveIntensity: 0 });
-/** Turn the street's lamps and windows on: 0 (day) to 1. */
-const lamps = (k: number) => {
+export const GLOW = new THREE.MeshStandardMaterial({ color: 0x4a5a5e, roughness: 0.25, emissive: 0xffc067, emissiveIntensity: 0 });
+/** Turn a scene's lamps and windows (`GLOW`, `pool`) on: 0 (day) to 1. */
+export const lamps = (k: number) => {
   GLOW.emissiveIntensity = k * 3.2;
-  POOL.opacity = k * 0.55;
+  POOL.opacity = k * 0.24; // the eye has opened up by then: a little goes far
 };
 /** The light a lamp throws on the ground: a warm disc that fades to nothing (cheaper than a real light, and there in lite too). */
 const POOL = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-const pool = (g: THREE.Object3D, x: number, y: number, z: number, r: number) => {
+export const pool = (g: THREE.Object3D, x: number, y: number, z: number, r: number) => {
   const geo = new THREE.CircleGeometry(r, 28).rotateX(-Math.PI / 2);
   const col = new Float32Array(geo.attributes.position.count * 3);
   col.set(new THREE.Color(0xffb866).toArray(), 0); // the middle; the rim stays black, which adds nothing
@@ -467,10 +467,26 @@ export const TEAM_COLORS = [0x4f8fe8, 0xffc53d];
 export const TEAM_NAMES = ["Biru", "Kuning"];
 /** Each team's hat, a second cue besides the colour: a wide conical terendak (Biru) or a songkok (Kuning). */
 export function hat(team: number): THREE.Mesh {
-  const m = clay(tone(TEAM_COLORS[team]).offsetHSL(0, 0.05, team ? -0.06 : 0.06), { roughness: 0.6 });
-  const o = team ? new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.32, 0.28, 20), m) : new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.34, 20), m);
-  o.position.y = team ? 1.66 : 1.76;
-  o.castShadow = true;
+  const c = tone(TEAM_COLORS[team]).offsetHSL(0, 0.05, team ? -0.06 : 0.06);
+  const m = clay(0xffffff, { roughness: 0.6, vertexColors: true, bump: 0 });
+  // turned like a pot, in the chest's space (its origin is the hips): woven rings on the terendak, a velvet band on the songkok
+  const rows = team
+    ? [[0.088, 0], [0.093, 0.004], [0.092, 0.03], [0.091, 0.031], [0.085, 0.112], [0.078, 0.12], [0, 0.123]]
+    : [[0.1, 0.012], [0.3, -0.036], [0.312, -0.032], [0.3, -0.024], ...Array.from({ length: 11 }, (_, i) => [0.28 * (1 - i / 11) + (i % 2 ? 0.004 : 0), 0.0 + (i / 11) * 0.15 - (i % 2 ? 0.004 : 0)]), [0.014, 0.158], [0, 0.172]];
+  const geo = new THREE.LatheGeometry(rows.map(([r, y]) => new THREE.Vector2(r, y)), 28);
+  const n = geo.attributes.position.count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const row = i % rows.length;
+    const k = team ? (row === 1 || row === 2 ? 0.7 : 1) : row > 3 && row % 2 ? 0.86 : 1.04;
+    col.set([c.r * k, c.g * k, c.b * k], i * 3);
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  const o = new THREE.Mesh(geo, m);
+  o.scale.z = team ? 1.22 : 1; // a songkok is as long as the head
+  o.position.set(0, team ? 0.782 : 0.79, team ? 0.004 : 0);
+  o.rotation.x = team ? -0.06 : 0;
+  o.castShadow = o.receiveShadow = true;
   return o;
 }
 
@@ -1040,6 +1056,7 @@ export interface Hen {
 const HEN = [0xffffff, 0xffe9c8, 0xf6d3a6].map((c) => clay(c, { vertexColors: true, roughness: 0.85, sheen: 0, bump: 0.05 }));
 let henGeo: Record<"body" | "head" | "wing" | "leg", THREE.BufferGeometry> | undefined;
 /** Each part of a hen is one mesh, coloured per vertex: the whole flock is six draws (`flock`). */
+const GOLDEN = clay(new THREE.Color(1.3, 0.85, 0.02), { vertexColors: true, roughness: 0.3, sheen: 0, bump: 0, emissive: new THREE.Color(1, 0.5, 0), emissiveIntensity: 0.3 }); // it shines, by night too
 const henParts = () => {
   const [PALE, RUSTY, TAIL, RED, GOLD] = [0xfff3dc, 0xc97834, 0x27413c, 0xd8342e, 0xeaa03a];
   const m = HEN[0];
@@ -1074,9 +1091,9 @@ const henParts = () => {
     }),
   };
 };
-export function chicken(i: number): Hen {
+export function chicken(i: number, gold = false): Hen {
   const geo = (henGeo ??= henParts());
-  const m = HEN[i % HEN.length];
+  const m = gold ? GOLDEN : HEN[i % HEN.length];
   const root = new THREE.Group();
   const part = (to: THREE.Group, g: THREE.BufferGeometry, x: number, y: number, z: number) => {
     const p = new THREE.Group();
@@ -1362,7 +1379,6 @@ export const tiles = (rx: number, ry: number) =>
 const concrete = clay(0xdcd3c1, { roughness: 0.95, bump: 0.08 });
 const plinth = clay(0xa89f8e, { roughness: 0.95, bump: 0.08 });
 const trim = clay(0xfff3df, { roughness: 0.7 });
-const glass = clay(0x35505e, { roughness: 0.2, sheen: 0, bump: 0 });
 const darkWood = clay(tone(0x6b4a30), { roughness: 0.8 });
 const zinc = clay(0x9fb4be, { roughness: 0.45, metalness: 0.3, sheen: 0, bump: 0.01 });
 
@@ -1391,13 +1407,13 @@ export function house(accent: number): THREE.Group {
   g.add(box(1.5, 0.12, 0.2, paintMat, 0, 2.45, D / 2 + 0.06)); // door canopy
   for (const sx of [-1, 1])
     for (const sz of [1.9, 3.1]) {
-      g.add(box(1.0, 1.0, 0.1, glass, sx * sz, 1.1, D / 2 + 0.02));
+      g.add(box(1.0, 1.0, 0.1, GLOW, sx * sz, 1.1, D / 2 + 0.02));
       for (let b = 0; b < 4; b++) g.add(box(0.03, 1.0, 0.04, trim, sx * sz - 0.375 + b * 0.25, 1.1, D / 2 + 0.1, 0));
       g.add(box(1.15, 0.08, 0.14, trim, sx * sz, 0.98, D / 2 + 0.06));
     }
   // upper windows with open shutters, and a door to the veranda
   for (const x of [-2.6, -1.2, 1.2, 2.6]) {
-    g.add(box(0.8, 1.0, 0.1, glass, x, 3.5, 2.07));
+    g.add(box(0.8, 1.0, 0.1, GLOW, x, 3.5, 2.07));
     for (const sx of [-1, 1]) g.add(box(0.4, 1.0, 0.05, paintMat, x + sx * 0.6, 3.5, 2.12, 0.01));
   }
   g.add(box(1.0, 1.9, 0.1, darkWood, 0, 2.86, 2.07));

@@ -170,6 +170,7 @@ export const Playthrough: Story = {
       lcg().teleport(A, -9, -5.5, 0); // by the plate, in the water; the rock comes along
       lcg().face(A, Math.PI / 2);
       await until(() => expect(lcg().label(A)).toBe("Drop"), { timeout: SLOW });
+      await sleep(350); // the hands are busy for 0.3 s after a grab: a fast machine gets here sooner
       await a.tap("Push");
       await until(() => expect(lcg().gates()[0]).toBe(1), { timeout: SLOW });
       lcg().teleport(A, -13, 9, deck); // nobody on the plate: the rock holds it

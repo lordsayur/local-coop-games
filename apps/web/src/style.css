@@ -608,6 +608,15 @@ button:active,
   display: grid;
   gap: 0.3rem;
 }
+/* a player stands behind it (kit/hud.ts): let them show through */
+.hud,
+.hud.duel > *,
+.clock {
+  transition: opacity 0.2s;
+}
+.behind {
+  opacity: 0.22;
+}
 .hud div {
   display: grid;
   grid-template-columns: auto 1fr auto;

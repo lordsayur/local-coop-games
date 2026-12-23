@@ -3,9 +3,10 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { InputState } from "../controls";
 import { loadKit, clay, tone, type KitName } from "../kit";
-import { buddy, type Buddy } from "../kit/buddy";
+import { buddy, gait, type Buddy } from "../kit/buddy";
+import { seeThrough } from "../kit/hud";
 import { Particles } from "../kit/particles";
-import { stage } from "../kit/stage";
+import { roundHour, stage } from "../kit/stage";
 import type { Player, Room } from "../net";
 import { sfx } from "../kit/sfx";
 import {
@@ -16,7 +17,7 @@ import type { Cleanup, Finish, Options } from "./index";
 
 // a lantern on each side's three low decks (made now, not when the kit loads: adding lights later rebuilds every shader)
 const LANTERNS = [[-13.8, 10.2], [-7.4, 2.2], [-11.8, -5.3], [13.8, 10.2], [7.4, 2.2], [11.8, -5.3]];
-const ROUND = 120; // one minute of day, one of night
+const ROUND = 120; // day, then night from 60% on (roundHour)
 const TILT = 0.7;
 const PUSH = 22; // knock speed a push gives; decays at DECAY: about 3.7 m, off any tower
 const DECAY = 6;
@@ -394,7 +395,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const n = avatars.size;
     const team = teamMode ? n % 2 : -1;
     const mark = team >= 0 ? TEAMS[team].color : 0xffd661;
-    const fig = buddy({ shirt: p.color, stripes: 0xf3eee4, cap: mark, strap: mark, shorts: 0xc9a86e, hem: 0.27 }); // river lads: striped tee, shorts rolled up to wade
+    const fig = buddy({ shirt: p.color, stripes: 0xf3eee4, cap: mark, strap: mark, shorts: 0xc9a86e, hem: 0.55 }); // river lads: striped tee, shorts rolled up to wade
     const g = fig.root;
     // see-through copies drawn over everything, shown while a tower hides the player
     const ghostMat = new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.5, depthTest: false, depthWrite: false });
@@ -815,12 +816,19 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const speed = Math.min(1, Math.hypot(a.vx, a.vz) / SPEED);
     a.walk += dt * (4 + speed * 9) * (speed > 0.05 ? 1 : 0);
     const sw = a.air ? 0 : Math.sin(a.walk) * 0.75 * speed;
+    let { kneeL, kneeR, elbow } = gait(a.walk, speed);
+    if (a.air) (kneeL = 0.9), (kneeR = 0.6), (elbow = -0.4);
     const ease = (cur: number, to: number) => cur + (to - cur) * Math.min(1, dt * 14);
     k.legL.rotation.x = ease(k.legL.rotation.x, a.air ? -0.5 : sw);
     k.legR.rotation.x = ease(k.legR.rotation.x, a.air ? 0.3 : -sw);
     let arm = a.air ? -2.6 : -sw * 0.9;
-    if (a.punch > 0) arm = -Math.PI / 2 - 0.1 * Math.sin((1 - a.punch / PUNCH) * Math.PI);
-    k.armL.rotation.x = a.punch > 0 ? arm : ease(k.armL.rotation.x, a.air ? -2.6 : sw * 0.9);
+    if (a.punch > 0) (arm = -Math.PI / 2 - 0.1 * Math.sin((1 - a.punch / PUNCH) * Math.PI)), (elbow = 0);
+    else if (a.hold) (arm = -0.55), (elbow = -0.9); // the rock in both hands, against the chest
+    k.armL.rotation.x = a.punch > 0 ? arm : ease(k.armL.rotation.x, a.hold ? arm : a.air ? -2.6 : sw * 0.9);
+    k.foreL.rotation.x = k.foreR.rotation.x = ease(k.foreL.rotation.x, elbow);
+    k.shinL.rotation.x = ease(k.shinL.rotation.x, kneeL);
+    k.shinR.rotation.x = ease(k.shinR.rotation.x, kneeR);
+    k.chest.rotation.x = ease(k.chest.rotation.x, a.punch > 0 ? 0.3 : a.air ? 0 : 0.18 * speed);
     k.armR.rotation.x = a.punch > 0 ? arm : ease(k.armR.rotation.x, arm);
     // off balance: arms out to the sides, windmilling; dizzy: the whole body sways
     const wob = Math.max(a.stagger * 2, a.daze);
@@ -829,7 +837,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     k.body.rotation.z = a.daze > 0 ? Math.sin(t * 9) * 0.2 : ease(k.body.rotation.z, a.stagger > 0 ? Math.sin(t * 20) * 0.12 : 0);
     k.body.position.y = a.air ? 0 : Math.abs(Math.sin(a.walk)) * 0.05 * speed;
     a.squash *= Math.exp(-9 * dt);
-    a.mesh.scale.set(1 + a.squash * 0.25, 1 - a.squash * 0.35, 1 + a.squash * 0.25);
+    a.mesh.scale.set(1 + a.squash * 0.25, 1 - a.squash * 0.35, 1 + a.squash * 0.25).multiplyScalar(1.2); // a little over life size: they are slim, and the course is big
   };
 
   let lastSave = performance.now();
@@ -849,7 +857,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         clockText.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
         clock.classList.toggle("low", left <= 10);
       }
-      st.hour(12 + (el / ROUND) * 12); // noon to midnight: the sun sets at 1:00 left
+      st.hour(roundHour(el / ROUND, 11)); // the sun sets at 0:40 left (SWEEP.at), then lamps and moon
       for (const l of lamps) l.intensity = st.dark() * 5;
     }
     ot = frozenT ?? (now - t0) / 1000;
@@ -1088,6 +1096,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       }
     }
     shake = Math.max(0, shake - dt * 2.5);
+    if (finish) seeThrough([hud, clock], camera, [...avatars.values()].map((a) => a.mesh.position), 1.9);
     camera.position.set(base.x + (Math.random() - 0.5) * shake * 0.5, base.y + (Math.random() - 0.5) * shake * 0.5, base.z);
     if (!finish && now - lastSave > 500) (lastSave = now), savePos();
   });

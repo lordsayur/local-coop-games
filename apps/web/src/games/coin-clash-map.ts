@@ -279,7 +279,7 @@ export const COOL = 0.6;
 
 // the sweeper: one padded arm turning over the crown (r 0.9 to 3.0), a little faster after sunset
 export const CROWN_C = { x: 0, z: -8 };
-export const SWEEP = { from: 0.9, to: 3.0, reach: 0.575, low: 1.65, high: 3.75, day: 4.5, night: 3.6, at: 60, ramp: 2, K: 15, vy: 5 };
+export const SWEEP = { from: 0.9, to: 3.0, reach: 0.575, low: 1.65, high: 3.75, day: 4.5, night: 3.6, at: 80, ramp: 2, K: 15, vy: 5 };
 /** The arm's angle (radians; 0 points +x, turning toward +z): the integral of its speed, which ramps up over `SWEEP.ramp` s from `fast`. */
 export const sweepAngle = (t: number, fast = SWEEP.at) => {
   const w1 = (2 * Math.PI) / SWEEP.day;

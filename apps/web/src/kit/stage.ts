@@ -101,6 +101,12 @@ const SCOTOPIC = {
  * and the full moon rises opposite it; one soft-shadow light follows whichever is up (they swap where both are dim
  * at the horizon), its colour and strength from the air it passes through. Exposure adapts to the dark like an eye.
  */
+/**
+ * The hour at `u` (0-1) of a round, for every game: day from `start` until 60% of it, then the sun goes down, full
+ * night from about 75% on, so the last part is played by moon and lamps. The sun sets (18:00) at 66%.
+ */
+export const roundHour = (u: number, start: number) => (u < 0.6 ? start + ((17 - start) * u) / 0.6 : u < 0.75 ? 17 + ((u - 0.6) / 0.15) * 2.4 : 19.4 + ((u - 0.75) / 0.25) * 2.6);
+
 export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } = {}): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));

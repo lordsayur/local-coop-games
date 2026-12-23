@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { clay, tone } from "../kit";
-import { bake, box, planks, tiles } from "./ayam-art";
+import { GLOW, pool, bake, box, planks, tiles } from "./ayam-art";
 import { HALF_D, HALF_W, LAND_X, SHIP, TITI, type Junk, type Tambing, type Village } from "./tambang-map";
 
 /** Models for Tambang Rush, boxes and extrusions in the kit's clay look: the river, the wharf, stilt villages, boats, the ship, rubbish. */
@@ -54,7 +54,8 @@ export function land(scene: THREE.Scene) {
     const wall = clay(tone(c), { roughness: 0.85 });
     g.add(box(3.2, 4.6, 6.2, wall, -39, 0.9, z, 0.05));
     g.add(box(0.2, 1.9, 5.6, ink, -37.35, 0.9, z, 0)); // the five-foot way, dark under the upper floor
-    for (const dz of [-1.8, 0, 1.8]) g.add(box(0.12, 1.0, 1.1, clay(0x35505e, { roughness: 0.2, sheen: 0, bump: 0 }), -37.35, 3.1, z + dz, 0)); // upstairs windows
+    for (const dz of [-1.8, 0, 1.8]) g.add(box(0.12, 1.0, 1.1, (i + dz) % 3 ? GLOW : clay(0x35505e, { roughness: 0.2, sheen: 0, bump: 0 }), -37.35, 3.1, z + dz, 0)); // upstairs windows, most of them lit at night
+    pool(g, -35.6, 0.98, z, 2.4);
     g.add(box(3.4, 0.45, 6.4, clay(0xfff3df, { roughness: 0.7 }), -39, 5.5, z, 0.04)); // parapet
     g.add(box(0.15, 0.5, 4, clay(tone(WALLS[(i + 3) % WALLS.length]), { roughness: 0.7 }), -37.3, 2.35, z, 0.02)); // the shop sign
   }
@@ -76,6 +77,8 @@ export function village(v: Village, seed: number): THREE.Group {
     const hgt = 1.7 + rnd() * 0.4;
     g.add(box(hw, hgt, hd, wall, x, 1.12, z, 0.04));
     g.add(box(0.9, 1.5, 0.08, clay(0x6b4a30, { roughness: 0.8 }), x, 1.12, z + qz * (hd / 2 + 0.02), 0)); // the door, toward the channel
+    for (const sx of [-1, 1]) g.add(box(0.7, 0.62, 0.08, GLOW, x + sx * hw * 0.32, 1.65, z + hd / 2 + 0.02, 0)); // windows to the front, lit in the evening
+    g.add(box(0.08, 0.62, 0.8, GLOW, x + qx * (hw / 2 + 0.02), 1.65, z, 0));
     // a gable roof along x, zinc or clay tile
     const tile = rnd() < 0.5;
     const roof = tile ? clay(0xffffff, { map: tiles(hw / 1.2, 2), roughness: 0.75, side: THREE.DoubleSide }) : zinc;
@@ -106,6 +109,8 @@ export function pier(t: Tambing): THREE.Group {
   }
   g.add(box(0.1, 1.4, 0.1, wood, p.x, 0.95, p.z - p.d / 2 + 0.1, 0.02));
   g.add(box(0.12, 0.45, 0.9, clay(tone(t.color), { roughness: 0.7 }), p.x, 2.0, p.z - p.d / 2 + 0.1, 0.03));
+  g.add(box(0.2, 0.26, 0.2, GLOW, p.x, 2.48, p.z - p.d / 2 + 0.1, 0.04)); // a lamp on the post: the berths are easy to find at night
+  pool(g, p.x + t.face * 1.2, 0.2, p.z, 3.4);
   return bake(g);
 }
 /** Every pile under every deck in one draw: decks' edges every 1.4 m, pier corners, titi ends. */
@@ -164,6 +169,8 @@ export function boat(bow: number, stripe: number): { g: THREE.Group; bench2: THR
   g.add(box(0.5, 0.1, 0.4, wood, 0, 0.45, -1.75, 0.03)); // the driver's seat
   g.add(box(0.34, 0.55, 0.42, ink, 0, 0.3, -2.45, 0.08)); // outboard
   g.add(box(0.1, 0.6, 0.1, ink, 0, -0.3, -2.5, 0));
+  g.add(box(0.05, 0.7, 0.05, ink, 0, 0.3, -1.38, 0), box(0.16, 0.18, 0.16, GLOW, 0, 1.0, -1.38, 0.03)); // the taxi's lamp
+  pool(g, 0, 0.14, 0.6, 4.2);
   bake(g);
   const bench2 = box(1.35, 0.1, 0.34, wood, 0, 0.45, SEAT_AT[2][1], 0.03);
   bench2.name = "bench2";
@@ -188,12 +195,11 @@ export function ship(): THREE.Group {
   const band = new THREE.Mesh(slabOf(s, 0.45, 1.2, 1.01), clay(0x2f5fa8, { roughness: 0.5 }));
   const red = new THREE.Mesh(slabOf(s, 0.5, -0.9, 1.005), clay(0xb8443c, { roughness: 0.6 }));
   g.add(hull, band, red);
-  const glass = clay(0x2b3f4c, { roughness: 0.15, sheen: 0, bump: 0 });
   const decks: [number, number, number, number][] = [[W * 2 - 0.8, 2.0, 20, 2.0], [W * 2 - 1.6, 1.8, 15, 4.0], [W * 2 - 2.4, 1.4, 6, 5.8]];
   decks.forEach(([w, h, d, y], i) => {
     const z = i === 2 ? 4 : 0;
     g.add(box(w, h, d, white, 0, y, z, 0.15));
-    for (const sx of [-1, 1]) g.add(box(0.06, h * 0.35, d - 1, glass, sx * (w / 2 + 0.01), y + h * 0.45, z, 0));
+    for (const sx of [-1, 1]) g.add(box(0.06, h * 0.35, d - 1, GLOW, sx * (w / 2 + 0.01), y + h * 0.45, z, 0));
   });
   for (const sx of [-1, 1]) for (const z of [-6, -2, 2, 6]) g.add(box(0.7, 0.55, 2.2, clay(0xff8a3d, { roughness: 0.6 }), sx * (W - 0.55), 4.1, z, 0.2));
   const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 2.6, 14), clay(0x2f5fa8, { roughness: 0.5 }));

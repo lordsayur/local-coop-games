@@ -2,12 +2,13 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Feedback, InputState } from "../controls";
 import { clay, loadKit, tone } from "../kit";
-import { buddy, type Buddy } from "../kit/buddy";
+import { FORE, HIP, SHIN, THIGH, UPPER, buddy, type Buddy } from "../kit/buddy";
+import { seeThrough } from "../kit/hud";
 import { Particles } from "../kit/particles";
 import { sfx } from "../kit/sfx";
-import { stage } from "../kit/stage";
+import { roundHour, stage } from "../kit/stage";
 import type { Player, Room } from "../net";
-import { TEAM_COLORS, TEAM_NAMES, bake, balai, hat, house } from "./ayam-art";
+import { TEAM_COLORS, TEAM_NAMES, bake, balai, hat, house, lamps, pool } from "./ayam-art";
 import type { Cleanup, Finish, Options, Result } from "./index";
 import {
   ANTS, BAND, LIMBS, MOSS, NAMES, RINGS, ROUND, RUNG, RUNGS, TOP, TREE, assign, clamp, climber, height, isHand, pelvis, press, ready, release, step, surface, target,
@@ -16,13 +17,30 @@ import {
 
 const TX = [-2.2, 2.2]; // the two palms (one climber uses the first)
 const R0 = 0.3; // trunk space to the trunk: x (m across the face) / R0 = the angle round it
-const S = 1; // the climber, life size: its head reaches 1.29 m over its hips
-const SINK = 0.35; // ...and it hangs this far under its pelvis, so head and songkok stay below the hands (they hold 1.25 m up)
-const ARM = 0.42; // buddy limb lengths, body space
-const LEG = 0.38;
-const DOWN = new THREE.Vector3(0, -1, 0);
+const S = 1.1; // the climber, a little over life size
+const SINK = 0.08; // its hips hang this far under its pelvis (the hands hold 1.25 m up, over its hat)
 const SHORT: Record<Limb, string> = { lh: "LH", rh: "RH", lf: "LF", rf: "RF" };
 const BARK = 0xc9a27a;
+const [vx, vy, vz, pole] = [0, 1, 2, 3].map(() => new THREE.Vector3());
+const basis = new THREE.Matrix4();
+/** Two bones to a hold at `d` from the joint: knees point out and elbows down, like a real climber's; past its length the limb stretches. */
+const bend = (joint: THREE.Group, d: THREE.Vector3, arm: boolean) => {
+  const [a, b] = arm ? [UPPER, FORE] : [THIGH, SHIN];
+  const far = Math.max(d.length(), 0.12);
+  const n = Math.min(far, (a + b) * 0.999);
+  const out = Math.sign(joint.position.x);
+  d.normalize();
+  pole.set(out * 0.9, arm ? -0.5 : 0.15, arm ? -0.35 : 0.1);
+  pole.addScaledVector(d, -pole.dot(d)).normalize();
+  const c = Math.min(1, Math.max(-1, (a * a + n * n - b * b) / (2 * a * n)));
+  vy.copy(d).multiplyScalar(-c).addScaledVector(pole, -Math.sqrt(1 - c * c)); // up the upper bone
+  vz.copy(pole).addScaledVector(vy, -pole.dot(vy)).normalize(); // a knee bends toward its front, an elbow toward its back
+  if (arm) vz.negate();
+  joint.quaternion.setFromRotationMatrix(basis.makeBasis(vx.crossVectors(vy, vz), vy, vz));
+  const fold = Math.PI - Math.acos(Math.min(1, Math.max(-1, (a * a + b * b - n * n) / (2 * a * b))));
+  joint.children.find((o) => o instanceof THREE.Group)!.rotation.x = arm ? -fold : fold;
+  joint.scale.set(1, far / n, 1);
+};
 /** The trunk's radius at height y: a gentle taper. */
 const rad = (y: number) => 0.33 - 0.09 * clamp(y / TREE, 0, 1);
 const hex = (c: THREE.ColorRepresentation) => `#${tone(c).getHexString()}`;
@@ -177,6 +195,11 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
   const hut = balai();
   hut.position.set(-8, 0, -2.5);
   scene.add(earth, turf, home, hut);
+  // at night: lit windows, the lanterns' pools on the grass, and a warm lamp that goes up with each climber, so the next holds stay readable
+  for (const [x, z] of [[-4.4, -1.2], [4.8, -1.4]]) pool(scene, x, 0.02, z, 3);
+  const fill = new THREE.HemisphereLight(0xa8c4ff, 0x6a5a48, 0);
+  const torches = TX.map(() => new THREE.PointLight(0xffc890, 0, 9, 1.6));
+  scene.add(fill, ...torches);
   const palms = [palm()];
   palms.push(palms[0].clone());
   palms.forEach((p, i) => ((p.position.x = TX[i]), scene.add(p)));
@@ -247,17 +270,16 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
   const tipGeo = new THREE.SphereGeometry(0.11, 14, 10);
   const ghostGeo = new THREE.SphereGeometry(0.17, 14, 10); // a halo round the hand's ball
   const climbs: Climb[] = TX.map((_, i) => {
-    const fig = buddy({ shirt: TEAM_COLORS[i], shorts: 0x4a4f5c, strap: 0x3fae6a, sling: true }); // the climber: rope across the chest, parang at the hip
+    const fig = buddy({ shirt: TEAM_COLORS[i], shorts: 0x4a4f5c, strap: 0x3fae6a, sling: true, hat: !!i }); // the climber: rope across the chest, parang at the hip
     const cap = hat(i); // the team's hat: seen from behind it is what says which climber is which
     if (!i) {
       // the terendak hangs on its back by the cord (worn, its brim hid the hands), in plain straw: blue, it read as a shell
-      cap.position.set(0, 0.9, -0.49);
-      cap.rotation.set(-Math.PI / 2 - 0.2, 0, 0);
-      cap.scale.setScalar(0.8);
+      cap.position.set(0, 0.32, -0.13);
+      cap.rotation.set(-Math.PI / 2 - 0.12, 0, 0);
       cap.material = clay(0xe3c67e, { roughness: 0.8 });
     }
-    fig.body.add(cap);
-    bake(fig.body, false);
+    fig.chest.add(cap);
+    bake(fig.chest, false);
     fig.root.scale.setScalar(S);
     fig.root.rotation.y = Math.PI; // hugging the trunk, its back to the camera
     scene.add(fig.root);
@@ -272,10 +294,9 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
       tm.transparent = true;
       tm.depthTest = false;
       const t = new THREE.Mesh(tipGeo, tm);
-      t.position.y = -(isHand(l) ? ARM : LEG);
       t.castShadow = true;
       t.renderOrder = 2;
-      pivots[l].add(t);
+      scene.add(t);
       tips[l] = t;
       const gh = new THREE.Mesh(ghostGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false, depthTest: false }));
       gh.renderOrder = 1;
@@ -328,7 +349,7 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
       cl.fig.root.visible = palms[cl.i].visible = on;
       cl.hud.el.style.display = on ? "" : "none";
       cl.hud.el.classList.toggle("left", roles.climbers > 1 && cl.i === 0);
-      for (const l of LIMBS) cl.tips[l].material.color.copy(tone(room.players.get(ownerOf(roles, cl.i, l) ?? "")?.color ?? 0xd8d0c4));
+      for (const l of LIMBS) cl.tips[l].visible = on, cl.tips[l].material.color.copy(tone(room.players.get(ownerOf(roles, cl.i, l) ?? "")?.color ?? 0xd8d0c4));
     }
     for (const p of list) tell(p);
   };
@@ -473,7 +494,7 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
     cl.y += (pelvis(c.at) - (c.crouch ? 0.15 : 0) - cl.y) * k(sliding ? 2.4 : cl.hop > 0 ? 10 : 7);
     const wob = c.busy > 0 ? 0 : 1 - c.bal; // a climber running out of balance wobbles
     const fig = cl.fig;
-    fig.root.position.set(TX[cl.i] + Math.sin(t * 9) * 0.05 * wob, cl.y + Math.sin(Math.PI * cl.hop) * 0.25 - 0.42 * S - SINK, rad(cl.y) + 0.36);
+    fig.root.position.set(TX[cl.i] + Math.sin(t * 9) * 0.05 * wob, cl.y + Math.sin(Math.PI * cl.hop) * 0.25 - HIP * S - SINK, rad(cl.y) + 0.27);
     fig.body.rotation.z = Math.sin(t * 9) * 0.22 * wob + (sliding ? Math.sin(t * 22) * 0.08 : 0);
     fig.root.updateMatrixWorld(true);
     if (sliding && Math.random() < 0.6) puff(cl.ends.lh, 1), puff(cl.ends.rh, 1);
@@ -489,12 +510,8 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
       gh.visible = free && !c.crouch && !over;
       if (gh.visible) gh.position.copy(tmp), gh.material.color.set(surface(l, goal.x, goal.y) === "grip" ? 0x5fd6a4 : 0xff5a4a);
       const piv = cl.pivots[l];
-      const d = fig.body.worldToLocal(v3.copy(cl.ends[l])).sub(piv.position);
-      const n = d.length() || 1e-6;
-      const len = isHand(l) ? ARM : LEG;
-      piv.quaternion.setFromUnitVectors(DOWN, d.divideScalar(n));
-      piv.scale.set(1, n / len, 1); // rubbery: a limb stretches to its hold
-      cl.tips[l].scale.set(1, len / n, 1); // ...its ball stays round
+      bend(piv, piv.parent!.worldToLocal(v3.copy(cl.ends[l])).sub(piv.position), isHand(l));
+      cl.tips[l].position.copy(cl.ends[l]);
       cl.tips[l].material.emissive.setHex(c.stun[l] > 0 && Math.sin(t * 20) > 0 ? 0x8a1e10 : 0); // stung: it throbs red
     }
   };
@@ -556,7 +573,10 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
       }
       if (el >= ROUND) endRound(null, ROUND);
     }
-    st.hour(finish ? 9 + 7 * Math.min(1, el / ROUND) : 10); // a morning climb into the afternoon
+    st.hour(finish ? roundHour(Math.min(1, el / ROUND), 9) : 10); // a morning climb; the crown is reached by moonlight
+    lamps(st.dark());
+    fill.intensity = st.dark() * 0.8;
+    climbs.forEach((cl, i) => (torches[i].position.set(TX[i] + 1.1, cl.y + 1.3, 2.6), (torches[i].intensity = i < roles.climbers ? st.dark() * 11 : 0)));
     for (const cl of climbs) {
       if (cl.i >= roles.climbers) continue;
       if (!over) handle(cl, step(cl.c, dt));
@@ -564,6 +584,7 @@ export function tree(root: HTMLElement, room: Room, finish: Finish | undefined, 
       draw(cl, dt, t);
       aim(cl, dt);
       drawHud(cl);
+      if (views[cl.i]) seeThrough([cl.hud.el, views.length > 1 ? null : clock], views[cl.i], [cl.fig.root.position], 2.3, cl.i, views.length);
     }
     crawl(t);
     for (const id of roles.team.keys()) {

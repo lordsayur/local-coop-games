@@ -229,8 +229,8 @@ export function penSlot(team: number, i: number) {
   return { x: cx + s * ((i % 4) - 1.5) * 0.62, z: p.z + s * ((Math.floor(i / 4) % 5) - 2) * 0.62 };
 }
 
-/** The chance a chicken hops out of the way of a dive that starts `d` m away: none up close, at most 0.6 from far off. The golden one is harder: safe to grab only under 1.1 m, 0.85 from far off. */
-export const dodgeChance = (d: number, gold = false) => (gold ? 0.85 : 0.6) * Math.min(1, Math.max(0, (d - (gold ? 1.1 : 1.6)) / 1.6));
+/** The chance a chicken hops out of the way of a dive that starts `d` m away: none up close, at most 0.3 from far off. The golden one is harder: safe to grab only under 1.1 m, 0.85 from far off. */
+export const dodgeChance = (d: number, gold = false) => (gold ? 0.85 : 0.3) * Math.min(1, Math.max(0, (d - (gold ? 1.1 : 1.6)) / 1.6));
 
 /** The weather, one step: while it rains each spot fills (after its own short wait); when it stops, the water soaks away and leaves as much mud. */
 export function soak(f: Field, raining: boolean, dt: number) {

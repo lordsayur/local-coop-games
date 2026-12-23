@@ -57,6 +57,8 @@ type Hooks = {
   dark(): number;
   park(i: number, x: number, z: number, stun?: number): void;
   hops(): number;
+  aim(id: string): { x: number; z: number; hit: boolean } | null;
+  show(): string;
   give(id: string, i: number): void;
   field(): { spots: (P & { water: number; mud: number })[]; rocks: P[] };
   rain(on: boolean | null): void;
@@ -105,8 +107,21 @@ export const Golden: Story = {
     expect(Math.abs(gold()!.x)).toBeLessThan(3); // as far from one yard as from the other
     expect(lcg().dark()).toBeGreaterThan(0.6);
     expect(noteText(a)).toBe("Golden chicken! +3");
+    // a pounce that will land on it: time slows, the round clock waits, the camera goes in, and then all is as before
     const pen = PENS[0];
-    lcg().give(A, 19);
+    lcg().teleport(B, 14, 6);
+    lcg().teleport(A, -12, 8);
+    lcg().face(A, Math.PI / 2);
+    lcg().park(19, -12 + 3.9, 8);
+    await a.tap("Pounce");
+    await until(() => expect(lcg().show()).toBe("fly"), { timeout: SLOW });
+    const left = lcg().left();
+    await until(() => expect(lcg().show()).toBe("got"), { timeout: SLOW });
+    expect(lcg().holding(A)).toBe(true);
+    await until(() => expect(lcg().show()).toBe("out"), { timeout: SLOW });
+    expect(lcg().state(A)).toBe("walk"); // up on their feet, holding it high
+    expect(left - lcg().left()).toBeLessThan(0.5);
+    await until(() => expect(lcg().show()).toBe(""), { timeout: SLOW });
     lcg().teleport(A, pen.x + 3.4, pen.z);
     a.stick(0, -1, 0);
     await until(() => expect(lcg().score()[0]).toBe(3), { timeout: SLOW });
@@ -125,6 +140,52 @@ export const Golden: Story = {
     await until(() => expect(pill()).toBe(true), { timeout: SLOW });
     for (const id of [A, B]) lcg().teleport(id, -12, 0);
     await until(() => expect(pill()).toBe(false), { timeout: SLOW });
+  },
+};
+
+/**
+ * Hold the button to aim: you still run, a ring shows where the hands will land and lights up for a chicken in reach;
+ * let go to jump. The hands catch what is in the ring, a jump at a
+ * chicken close by is shorter, and with a chicken in your arms the press throws it instead.
+ */
+export const Aim: Story = {
+  args: { players: 2 },
+  play: async ({ canvasElement }) => {
+    const [a] = sceneOf(canvasElement).pads;
+    await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 });
+    const A = a.player.id;
+    lcg().rain(false);
+    const field = lcg().field();
+    field.rocks.length = field.spots.length = 0; // nothing to trip on
+    for (let i = 0; i < 19; i++) lcg().park(i, 20, -18 + i * 0.3); // and nobody else about
+    const start = () => (lcg().teleport(A, -12, 8), lcg().face(A, Math.PI / 2));
+    start();
+    a.down("Pounce");
+    await until(() => expect(lcg().aim(A)).toMatchObject({ hit: false }), { timeout: SLOW });
+    expect(lcg().aim(A)!.x).toBeCloseTo(-12 + 3.98, 1);
+    a.stick(0, 0, -1); // steer it: north
+    await until(() => expect(lcg().aim(A)!.z).toBeLessThan(lcg().pos(A)[2] - 3), { timeout: SLOW });
+    expect(lcg().state(A)).toBe("walk"); // still holding: no jump yet
+    a.rest(0);
+    start();
+    lcg().park(0, -12 + 3.9, 8 + 1); // 1 m to the side: wider than the hands of a tackle
+    await until(() => expect(lcg().aim(A)?.hit).toBe(true), { timeout: SLOW });
+    a.up("Pounce");
+    await until(() => expect(lcg().holding(A)).toBe(true), { timeout: SLOW });
+    expect(lcg().aim(A)).toBeNull();
+    await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW });
+    await a.tap("Pounce"); // hands full: the press throws, letting go does nothing
+    await until(() => expect(lcg().holding(A)).toBe(false), { timeout: SLOW });
+    for (let i = 0; i < 10; i++) await new Promise((f) => requestAnimationFrame(f));
+    expect(lcg().state(A)).toBe("walk");
+    lcg().park(0, 20, -18);
+    start();
+    lcg().park(1, -12 + 1.5, 8); // right in front: the jump shortens, so it does not fly over the chicken
+    a.down("Pounce");
+    await until(() => expect(lcg().aim(A)?.hit).toBe(true), { timeout: SLOW });
+    expect(lcg().aim(A)!.x).toBeLessThan(-12 + 2.6);
+    a.up("Pounce");
+    await until(() => expect(lcg().holding(A)).toBe(true), { timeout: SLOW });
   },
 };
 

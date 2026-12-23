@@ -10,7 +10,7 @@ import { tag, type Tag } from "../kit/tag";
 import type { Player, Room } from "../net";
 import { GRILLS, TEAM_COLORS, TEAM_NAMES, bake, car as makeCar, chicken, flock, hat, patches, street, washing, type Hen as HenModel } from "./ayam-art";
 import {
-  BALAI, CAR, DISCS, dodgeChance, HALF_D, HALF_W, HEN_R, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, grip, henSpawns, inPen, makeField, penRect, penSlot, rockAt, soak, spawn, walls,
+  BALAI, CAR, DISCS, dodgeChance, HALF_D, HALF_W, HEN_R, LANES, LINES, PARKED_CARS, PEN_W, PENS, RADIUS, carHits, clear, grip, henSpawns, inPen, makeField, penRect, penSlot, rockAt, soak, spawn, walls,
   type Disc, type Rock,
 } from "./ayam-map";
 import type { Cleanup, Finish, Options } from "./index";
@@ -22,7 +22,14 @@ const GRAVITY = 22;
 const DIVE_UP = 6.4; // a 0.6 s flight...
 const DIVE_V = 5.2; // ...about 3.1 m long, hands first
 const REACH = 0.95; // where the hands touch down, in front of you...
-const HAND = 0.8; // ...and how far from there a chicken still counts
+const HAND = 0.8; // ...and how far from there a rival (or a settled chicken in their coop) still counts
+const CATCH = 1.3; // ...and a loose chicken: the ring you see while you aim
+const SURE = 1.1; // the ring lights up for a chicken foreseen this close to its middle: a little inside the rim
+const AIM = 0.9; // of your speed, while the button is held to aim
+const STEPS = 12; // a leap is foreseen in this many steps
+const SLOW = 0.25; // the golden catch: how fast time runs while you fly at it...
+const STILL = 0.08; // ...and while everyone looks at the catch...
+const LOOK = 2; // ...for this many seconds
 const PRONE_MISS = 0.95;
 const PRONE_HIT = 0.35;
 const ROOST = 4000; // ms in a coop before a chicken settles down and can be flushed out again
@@ -56,7 +63,12 @@ interface Avatar {
   air: boolean;
   state: Mode;
   st: number; // seconds left in prone / down
-  want: number; // seconds a button press stays latched, waiting for a moment you can act
+  want: number; // seconds a pounce or a throw stays latched, waiting for a moment you can act
+  btn: boolean; // the button is down
+  aim: number; // seconds it has been held to aim a pounce; 0 = not aiming
+  mark: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; // where the hands would land
+  disc: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>; // ...and all they would catch
+  sees: boolean; // a chicken is on course to be in there
   hold?: Chick;
   team: number;
   catches: number;
@@ -270,6 +282,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   // where a roof or a palm hides you, your outline shows through in your team colour
   const ghostGeo = new THREE.CapsuleGeometry(0.2, 1.2, 4, 12);
   const haloGeo = new THREE.RingGeometry(0.85, 1.1, 32);
+  const markGeo = new THREE.RingGeometry(CATCH - 0.14, CATCH, 40);
+  const discGeo = new THREE.CircleGeometry(CATCH - 0.14, 40);
   const ghostMats = TEAM_COLORS.map((c) => new THREE.MeshBasicMaterial({ color: tone(c), depthFunc: THREE.GreaterDepth, depthWrite: false }));
   const add = (p: Player) => {
     if (avatars.has(p.id) || (finish && !p.inRound)) return; // late joiners wait for the next round
@@ -298,8 +312,13 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     shadow.add(r);
     const halo = new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({ color: tone(TEAM_COLORS[team]), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     halo.rotation.x = -Math.PI / 2;
-    scene.add(g, shadow, halo);
-    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, team, catches: 0, gold: false, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, halo, pin, pinT: 4, told: 0, toldHold: false });
+    const mark = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    mark.rotation.x = -Math.PI / 2;
+    mark.add(disc);
+    mark.visible = false;
+    scene.add(g, shadow, halo, mark);
+    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, btn: false, aim: 0, mark, disc, sees: false, team, catches: 0, gold: false, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, halo, pin, pinT: 4, told: 0, toldHold: false });
   };
   for (const p of room.players.values()) add(p);
   room.onJoin = add;
@@ -313,7 +332,13 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   room.onInput = (p, d) => {
     const a = avatars.get(p.id);
     const s = d as InputState | null;
-    if (a && s?.pounce === true) a.want = 0.15; // latched: press and release can arrive within one frame, or just before you can act
+    // press to throw; with empty hands hold to aim and let go to pounce (latched: it can arrive just before you can act)
+    if (a && s?.pounce === true && !a.btn) (a.btn = true), a.hold ? (a.want = 0.15) : (a.aim = 1e-3);
+    else if (a && a.btn && s?.pounce !== true) {
+      if (a.aim && s) a.want = 0.15; // a phone that dropped out lets go without a jump
+      a.btn = false;
+      a.aim = 0;
+    }
     const stick = s?.move; // null = phone dropped: stand still
     const v = (typeof stick === "object" ? stick : { x: 0, y: 0 }) as { x?: number; y?: number };
     if (!a || typeof v.x !== "number" || typeof v.y !== "number") return;
@@ -511,17 +536,88 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     burst(p.x, p.y + 1.7, p.z, 0xffd661, { n: 12, speed: 2.2, up: 2, life: 0.7 });
   };
 
+  /** The pounce you would make now: its speeds, the ground it passes over (walls stop it) and where the hands come down. */
+  const jump = (a: Avatar, short: number) => {
+    const p = a.mesh.position;
+    const ang = Math.hypot(a.ix, a.iz) > 0.3 ? Math.atan2(a.ix, a.iz) : a.mesh.rotation.y; // where the stick points, or where you face
+    const fx_ = Math.sin(ang);
+    const fz_ = Math.cos(ang);
+    const k = grip(field, p.x, p.z).k > 0.5 ? 1 : 0.55; // mud: a sad little hop
+    const v = Math.max(DIVE_V, Math.hypot(a.vx, a.vz) + 0.6) * k * short; // a running pounce keeps its run
+    const vy = DIVE_UP * (k < 1 ? 0.8 : 1);
+    const secs = (2 * vy) / GRAVITY;
+    const q = { x: p.x, z: p.z };
+    const path: [number, number][] = [];
+    for (let i = 0; i < STEPS; i++) {
+      q.x += (fx_ * v * secs) / STEPS;
+      q.z += (fz_ * v * secs) / STEPS;
+      walls(q, RADIUS);
+      path.push([q.x, q.z]);
+    }
+    return { ang, fx_, fz_, v, vy, secs, path, x: q.x + fx_ * REACH, z: q.z + fz_ * REACH };
+  };
+  /** How fast a chicken runs from someone `d` m away, when it fears anyone within `R`. */
+  const flight = (c: Chick, d: number, R: number) => Math.min(c.gold ? 6 : 4.8, FLEE * (c.gold ? 1.4 : 1) * (1 + (1 - d / R) * 0.5));
+  /** Which way a chicken bolts from a jump: away from a point a little behind the jumper, so one at your feet runs ahead of you. */
+  const bolt = (c: Chick, l: ReturnType<typeof jump>, p: { x: number; z: number }) => Math.atan2(c.x - p.x + l.fx_, c.z - p.z + l.fz_);
+  /** How far from the hands a chicken will be when they come down: a jump makes it bolt straight on (see `dive`), unless it dodges or someone else is nearer. */
+  const foresee = (c: Chick, l: ReturnType<typeof jump>, p: { x: number; z: number }) => {
+    const q = { x: c.x, z: c.z };
+    const dir = bolt(c, l, p);
+    const R = c.gold ? 5.25 : 4.2;
+    const step = l.secs / STEPS;
+    l.path.forEach(([x, z], i) => {
+      const d = Math.hypot(q.x - x, q.z - z);
+      if ((i + 1) * step <= c.stun || d >= R) return;
+      const go = flight(c, d, R) * grip(field, q.x, q.z).k * step;
+      q.x += Math.sin(dir) * go;
+      q.z += Math.cos(dir) * go;
+      walls(q, HEN_R);
+    });
+    return Math.hypot(q.x - l.x, q.z - l.z);
+  };
+  /** The jump to make: full length, or shorter if that is what lands on a chicken (running right up to one must not mean flying over it). `sees`: it will be caught, unless it dodges. */
+  const leap = (a: Avatar) => {
+    const p = a.mesh.position;
+    const near = hens.filter((c) => c.state === "loose" && c.y < 0.5 && Math.hypot(c.x - p.x, c.z - p.z) < 6.5);
+    const full = jump(a, 1);
+    // a rival with a chicken straight ahead: that is who you are jumping at
+    const foe = [...avatars.values()].some((b) => {
+      const q = b.mesh.position;
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      return b.team !== a.team && b.hold && d < 6 && ((q.x - p.x) * full.fx_ + (q.z - p.z) * full.fz_) / d > 0.9;
+    });
+    for (const short of foe ? [1] : [1, 0.75, 0.5, 0.25]) {
+      const l = short === 1 ? full : jump(a, short);
+      if (near.some((c) => foresee(c, l, p) < SURE)) return { ...l, sees: true };
+    }
+    return { ...full, sees: false };
+  };
+
+  // --- the golden catch: when a pounce at the golden chicken will land on it, time slows and the camera goes in to watch ---
+  let show: { a: Avatar; got: boolean; out: boolean; t: number; dir: THREE.Vector3 } | undefined;
+  let zoom = 0; // 0 the whole field, 1 close up
+  const focus = new THREE.Vector3();
+  const close = new THREE.Vector3();
+  const spotlight = (a: Avatar, l: ReturnType<typeof jump>) => {
+    // from the side where no house or trunk stands in front of the lens, looking down a little
+    const az = [0, 0.6, -0.6, 1.2, -1.2].find((w) => [1.5, 3, 4.5, 6, 7.5].every((d) => clear(l.x + Math.sin(w) * d, l.z + Math.cos(w) * d, 0.9))) ?? 0;
+    show = { a, got: false, out: false, t: 0, dir: new THREE.Vector3(Math.sin(az) * 0.8, 0.6, Math.cos(az) * 0.8) };
+    focus.set((a.mesh.position.x + l.x) / 2, 2, (a.mesh.position.z + l.z) / 2);
+    a.pinT = 3; // who is it?
+    sfx.play("whoosh", { pitch: 0.4 });
+  };
+
   /** Pounce: a flying belly-flop forward, hands first. What the hands land on is decided when you touch down. */
   const dive = (a: Avatar) => {
     const p = a.mesh.position;
-    if (Math.hypot(a.ix, a.iz) > 0.3) a.mesh.rotation.y = Math.atan2(a.ix, a.iz); // where the stick points, or where you face
-    const [fx_, fz_] = facing(a);
-    const k = grip(field, p.x, p.z).k > 0.5 ? 1 : 0.55; // mud: a sad little hop
-    const v = Math.max(DIVE_V, Math.hypot(a.vx, a.vz) + 0.6) * k; // a running pounce keeps its run
+    const l = leap(a);
+    const { fx_, fz_ } = l;
+    a.mesh.rotation.y = l.ang;
     a.state = "dive";
-    a.vy = DIVE_UP * (k < 1 ? 0.8 : 1);
-    a.vx = fx_ * v;
-    a.vz = fz_ * v;
+    a.vy = l.vy;
+    a.vx = fx_ * l.v;
+    a.vz = fz_ * l.v;
     // the chicken it is aimed at may see it coming: one roll, now, and only from far off (dodgeChance)
     let c: Chick | undefined;
     let cd = 4.5;
@@ -533,6 +629,14 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       const side = Math.sign(fx_ * (c.z - p.z) - fz_ * (c.x - p.x)) || 1; // hop away from the line of the dive
       c.tell = 0.15;
       c.away = [-fz_ * side, fx_ * side];
+    }
+    // a chicken the hands will reach bolts straight on, so what the ring promised comes true
+    for (const g of hens) {
+      if (g.state !== "loose" || g.y >= 0.1 || g.tell > 0 || foresee(g, l, p) >= CATCH) continue;
+      g.dir = bolt(g, l, p);
+      g.scared = true;
+      g.think = l.secs;
+      if (g.gold && finish && !over && !show) spotlight(a, l);
     }
     a.kx = a.kz = 0;
     a.squash = -0.6; // crouch, then pop
@@ -619,15 +723,16 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const [fx_, fz_] = facing(a);
     const hx = p.x + fx_ * REACH;
     const hz = p.z + fz_ * REACH;
-    ring(hx, 0, hz, 0xfff3df, 1.2);
+    ring(hx, 0, hz, 0xfff3df, CATCH);
     a.squash = 0.8;
+    const sure = show?.a === a && golden.state === "loose" && Math.hypot(golden.x - hx, golden.z - hz) < CATCH + 0.4; // everyone is watching: it is the golden one or nothing
     // hands on a rival: a carrier is tackled (the chicken flies loose), anyone else is shoved aside. Never a teammate.
     let foe: Avatar | undefined;
     let fd = HAND;
     for (const b of avatars.values()) {
       const q = b.mesh.position;
       const d = Math.hypot(q.x - hx, q.z - hz);
-      if (b !== a && b.team !== a.team && !b.air && b.state !== "down" && d < fd) (fd = d), (foe = b);
+      if (b !== a && b.team !== a.team && !b.air && b.state !== "down" && d < fd && !sure) (fd = d), (foe = b);
     }
     if (foe) {
       const q = foe.mesh.position;
@@ -656,7 +761,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     }
     // hands in the rival coop: a chicken that has settled there (4 s) is knocked back out of the gate, one point off their score
     const rival = 1 - a.team;
-    if (inPen(hx, hz, 0.3) === rival) {
+    if (inPen(hx, hz, 0.3) === rival && !sure) {
       let out: Chick | undefined;
       let od = HAND;
       for (const h of hens) {
@@ -665,14 +770,16 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       }
       if (out) return flush(a, out);
     }
-    let best: Chick | undefined;
-    let bd = HAND;
+    let best = sure ? golden : undefined;
+    let bd = sure ? 0 : CATCH;
     for (const h of hens) {
       const d = Math.hypot(h.x - hx, h.z - hz);
       if (h.state === "loose" && h.y < 0.5 && d < bd) (bd = d), (best = h);
     }
     if (best && !a.hold) {
       a.hold = best;
+      a.aim = 0; // a button pressed too early must not throw it away again
+      if (sure) (show!.got = true), sfx.play("ding", { pitch: 1.5 }), burst(best.x, 1, best.z, 0xffd661, { n: 40, speed: 4, up: 4, life: 1.2 });
       best.state = "held";
       best.holder = a;
       a.state = "prone";
@@ -684,7 +791,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       drawHud();
       sfx.play("pop");
       sfx.play("cluck", { pitch: 1.2 });
-      tell(a, { note: "Got one!", flash: "pounce", buzz: 40 });
+      tell(a, { note: "Got one!", flash: "pounce", buzz: best.gold ? 200 : 40 });
     } else {
       const rock = rockAt(field, hx, hz, 0.2) ?? rockAt(field, p.x, p.z); // a chicken under the hands is caught even beside a boulder
       if (rock) return tripOnRock(a, rock);
@@ -767,6 +874,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       legR = -1.3 - Math.sin(t * 13) * 0.4;
     } else if (a.hold) (arms = -2.85 + Math.sin(t * 18) * 0.1), (elbow = -0.2), (armsOut = -0.05); // a wriggling chicken held up high
     else if (a.punch > 0) (arms = -Math.PI / 2), (elbow = -0.1);
+    else if (a.aim > 0.1) (arms = 0.9), (elbow = -0.3), (lean = 0.5); // low, arms back, ready to spring
     a.tilt = ease(a.tilt, tilt, a.state === "dive" ? 30 : 16);
     k.body.rotation.x = a.tilt;
     k.body.position.y = (a.air ? 0 : Math.abs(Math.sin(a.walk)) * 0.05 * speed) + 0.9 * (1 - Math.cos(a.tilt)) - drop * Math.min(1, Math.abs(Math.sin(a.tilt)) * 1.2);
@@ -825,8 +933,28 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   let dusk = 0;
   let nutT = 0;
   st.renderer.info.autoReset = false; // count the whole frame (the effect passes render several times)
-  st.onFrame((dt, t) => {
+  const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial(), 16 * STEPS); // the arc of every jump being aimed
+  dots.frustumCulled = false;
+  scene.add(dots);
+  const WHITE = new THREE.Color(1, 1, 1);
+  let last = performance.now();
+  let clockT = 0; // seconds of game time: slows down with the game
+  st.onFrame((real, t) => {
     const now = performance.now();
+    let dt = real;
+    if (show) {
+      if (show.got) show.t += real;
+      if (over || (show.got ? show.t > LOOK || show.a.hold !== golden : show.a.state !== "dive")) show.out = true;
+      zoom = THREE.MathUtils.clamp(zoom + (show.out ? -real / 0.7 : real / 0.45), 0, 1);
+      dt *= show.out ? THREE.MathUtils.lerp(1, SLOW, zoom) : show.got ? STILL : SLOW;
+      t0 += now - last; // the round clock waits
+      for (const c of hens) c.penT += now - last;
+      for (const a of avatars.values()) (a.hurt = Math.max(a.hurt, 1)), (a.want = 0); // nobody is run over, or jumps, while they cannot see themselves (nor in the first second after)
+      if (show.out && zoom <= 0) (show = undefined), camera.position.copy(camBase), camera.lookAt(aim);
+    }
+    last = now;
+    clockT += dt;
+    const mine = (a: Avatar) => (show?.got && show.a === a ? Math.max(dt, real * 0.5) : dt); // the catcher gets up and holds it high while the world stands still
     calls = st.renderer.info.render.calls;
     st.renderer.info.reset();
     if (finish && !over) {
@@ -1023,8 +1151,9 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       a.punch = Math.max(0, a.punch - dt);
       if (a.want > 0 && !over && a.state === "walk" && !a.air) (a.want = 0), a.hold ? throwHen(a) : dive(a);
       a.want = Math.max(0, a.want - dt);
+      if (a.aim) a.aim += dt;
       if ((a.state === "prone" || a.state === "down") && !a.air) {
-        a.st -= dt;
+        a.st -= mine(a);
         if (a.st <= 0) (a.state = "walk"), (a.pinT = Math.max(a.pinT, 2)); // up again: who was that?
       }
     }
@@ -1039,7 +1168,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         const g = grip(field, p.x, p.z);
         if (a.state === "walk") {
           const e = Math.min(1, GRIP * (g.kind === "mud" ? 0.4 : g.kind === "puddle" ? 0.7 : 1) * h);
-          const top = SPEED * g.k * (a.hold && !under[a.team] ? CARRY : 1) * (over ? 0 : 1);
+          const top = SPEED * g.k * (a.hold && !under[a.team] ? CARRY : a.aim ? AIM : 1) * (over ? 0 : 1);
           a.vx += (a.ix * top - a.vx) * e;
           a.vz += (a.iz * top - a.vz) * e;
         } else if (a.state === "prone") {
@@ -1130,8 +1259,30 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         hh.x = Math.min(r.x1, Math.max(r.x0, hh.x));
         lock(hh, pen, a);
       }
-      animate(a, dt, t);
+      animate(a, mine(a), clockT);
     }
+
+    // --- aiming: the arc of the jump, and a ring where the hands would land that lights up when a chicken will be in it ---
+    let n = 0;
+    for (const a of avatars.values()) {
+      a.mark.visible = a.aim > 0 && a.state === "walk" && !a.air && !a.hold && !over && !show;
+      if (!a.mark.visible) continue;
+      const l = leap(a);
+      a.sees = l.sees;
+      a.mark.position.set(l.x, 0.09, l.z);
+      a.mark.scale.setScalar(a.sees ? 1 + 0.05 * Math.sin(t * 16) : 1);
+      a.mark.material.color.copy(a.sees ? WHITE : tone(a.who.color));
+      a.disc.material.color.copy(a.mark.material.color); // white, never red: red is for hazards
+      a.disc.material.opacity = a.sees ? 0.4 : 0.18;
+      for (let i = 0; i < STEPS && n < dots.instanceMatrix.count; i++) {
+        const s = ((i + 1) / STEPS) * l.secs;
+        dots.setMatrixAt(n, mat4.makeTranslation(l.path[i][0], 1.2 + l.vy * s - (GRAVITY / 2) * s * s - (i / STEPS) * 0.9, l.path[i][1]));
+        dots.setColorAt(n++, a.sees ? WHITE : tone(a.who.color));
+      }
+    }
+    dots.count = n;
+    dots.instanceMatrix.needsUpdate = true;
+    if (dots.instanceColor) dots.instanceColor.needsUpdate = true;
 
     // --- chickens ---
     for (const t of [0, 1]) hens.filter((c) => c.state === "pen" && c.team === t).sort((x, y) => x.penT - y.penT).forEach((c, i) => (c.slot = i));
@@ -1179,6 +1330,17 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     }
     shake = Math.max(0, shake - dt * 2.5);
     camera.position.set(camBase.x + (Math.random() - 0.5) * shake * 0.5, camBase.y + (Math.random() - 0.5) * shake * 0.5, camBase.z);
+    if (show) {
+      const p = show.a.mesh.position;
+      const k = 1 - Math.exp(-5 * real);
+      if (show.a.state === "dive") v3.set((p.x + golden.x) / 2, 2, (p.z + golden.z) / 2);
+      else v3.set(p.x, 3.4, p.z); // the catcher, and what they hold up, clear of the scoreboard
+      focus.lerp(v3, k);
+      const e = THREE.MathUtils.smoothstep(zoom, 0, 1);
+      camera.position.lerp(close.copy(focus).addScaledVector(show.dir, 15), e);
+      camera.lookAt(v3.copy(aim).lerp(focus, e));
+      camera.updateMatrixWorld();
+    }
     if (finish) seeThrough([...hud.children, clock], camera, [...avatars.values()].map((a) => a.mesh.position), 3);
     if (!finish && now - lastSave > 500) (lastSave = now), savePos();
   });
@@ -1269,7 +1431,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
             c.think = (0.16 + Math.random() * 0.1) * (c.gold ? 0.7 : 1); // it reacts a little late: that is what makes it catchable
             c.dir = Math.atan2(c.x - near.mesh.position.x, c.z - near.mesh.position.z) + c.side * 0.9 * Math.random();
           }
-          speed = Math.min(c.gold ? 6 : 4.8, FLEE * (c.gold ? 1.4 : 1) * (1 + (1 - nd / R) * 0.5)) * g.k;
+          speed = flight(c, nd, R) * g.k;
           wings = 1;
         } else {
           c.scared = false;
@@ -1306,7 +1468,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     const mv = Math.hypot(c.kx, c.kz) > 1.5 && air ? 1 : 0;
     m.root.position.set(c.x, c.y, c.z);
     if (speed > 0.05 || mv || c.state === "pen") m.root.rotation.y += angDiff(c.dir, m.root.rotation.y) * Math.min(1, h * 14);
-    const t = now / 1000;
+    const t = clockT;
     const run = speed / 3;
     m.legL.rotation.x = Math.sin(t * 22) * 0.9 * Math.min(1, run);
     m.legR.rotation.x = -Math.sin(t * 22) * 0.9 * Math.min(1, run);
@@ -1338,6 +1500,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       team: (id: string) => at(id)?.team,
       holding: (id: string) => !!at(id)?.hold,
       pounce: (id: string) => (at(id).want = 0.15),
+      aim: (id: string) => (at(id)?.mark.visible ? { x: at(id).mark.position.x, z: at(id).mark.position.z, hit: at(id).sees } : null),
+      show: () => (show ? (show.out ? "out" : show.got ? "got" : "fly") : ""),
       catches: (id: string) => at(id)?.catches,
       teleport: (id: string, x: number, z: number) => {
         const a = at(id);

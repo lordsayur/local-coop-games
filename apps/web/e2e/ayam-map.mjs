@@ -101,9 +101,10 @@ for (const t of [0, 1]) for (let i = 0; i < 20; i++) {
   PENS.forEach((c) => assert.ok(at(c.x + c.s, c.z), "a coop cannot be walked into"));
   for (const t of [0, 1]) for (let k = 0; k < 4; k++) assert.ok(at(spawn(t, k).x, spawn(t, k).z), "a spawn spot is shut in");
 }
-// a dive from close up is never dodged; from far it is, at most 0.6
+// a dive from close up is never dodged; from far it is, at most 0.3
 assert.equal(dodgeChance(0), 0);
 assert.equal(dodgeChance(1.6), 0);
-for (let d = 1.6; d < 6; d += 0.1) assert.ok(dodgeChance(d + 0.1) >= dodgeChance(d) && dodgeChance(d) <= 0.6);
-assert.equal(dodgeChance(10), 0.6);
+for (let d = 1.6; d < 6; d += 0.1) assert.ok(dodgeChance(d + 0.1) >= dodgeChance(d) && dodgeChance(d) <= 0.3);
+assert.equal(dodgeChance(10), 0.3);
+assert.equal(dodgeChance(10, true), 0.85); // the golden one
 console.log("ok: fair street, fair ground and chickens, roosts, dodges, open road, reachable coops, 300 random fields, rain then mud");

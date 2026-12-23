@@ -72,7 +72,7 @@ const GAMES = {
         if (!c) return p.rest(0);
         taken.add(c);
         const d = go(p, x, z, c.x, c.z);
-        hold(p, "Pounce", d < 1.6); // a chicken never dodges a dive from under 1.6 m
+        hold(p, "Pounce", d < 5 && !h.aim(id)?.hit); // aim, and let go when the ring lights up
       });`,
   },
   // climb in cycles, one limb off the bark at a time: left foot, right foot, left hand, right hand

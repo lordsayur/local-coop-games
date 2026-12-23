@@ -103,12 +103,12 @@ try {
   await phones[1].click(".ready");
   await host.waitForSelector(".hud", { timeout: 60000 });
   assert.equal(await host.locator(".hud .team").count(), 2, "one row per coop");
-  assert.equal(await host.textContent(".hud small"), "Chickens loose: 15");
+  assert.equal(await host.textContent(".hud small"), "Chickens loose: 19");
 
   // Alice (seat 0, team Biru, west) walks a chicken into her coop: it is locked in and scores
   await lcg("give", ids[0], 0);
-  await lcg("teleport", ids[0], -7.9, -9.5); // inside the west coop (PENS[0] in ayam-map.ts)
-  await host.waitForFunction(() => document.querySelector(".hud small")?.textContent === "Chickens loose: 14");
+  await lcg("teleport", ids[0], -9.7, -12.5); // inside the west coop (PENS[0] in ayam-map.ts)
+  await host.waitForFunction(() => document.querySelector(".hud small")?.textContent === "Chickens loose: 18");
   assert.deepEqual(await lcg("score"), [1, 0]);
   await host.screenshot({ path: `${SHOTS}/5b-coop.png` });
   assert.equal(await host.locator(".over").isVisible(), false, "the round must not end while chickens and time remain");

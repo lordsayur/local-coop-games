@@ -32,6 +32,8 @@ export interface Stage {
    * shadow for all; each view pays for its own post-processing. Call it again any time to change n.
    */
   views(n: number): THREE.PerspectiveCamera[];
+  /** How far from the centre (m) the sun and moon still cast shadows: 20 by default. A bigger field needs more, or its corners have none. */
+  shadowReach(m: number): void;
   dispose(): void;
 }
 
@@ -168,6 +170,14 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
   sun.shadow.normalBias = 0.04;
   sun.shadow.radius = 3;
   Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 100 });
+  const shadowReach = (m: number) => {
+    Object.assign(sun.shadow.camera, { left: -m, right: m, top: m, bottom: -m });
+    sun.shadow.camera.updateProjectionMatrix();
+    const px = isLite ? 1024 : m > 20 ? 3072 : 2048; // a wider reach gets a bigger map, so shadows stay about as sharp
+    sun.shadow.mapSize.set(px, px);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  };
   const groundMat = new THREE.MeshStandardMaterial({ roughness: 1 });
   const ground = new THREE.Mesh(new THREE.CircleGeometry(120, 48), groundMat);
   groundMat.color.set(0x55603f);
@@ -353,6 +363,7 @@ export function stage(root: HTMLElement, o: { night?: boolean; hour?: number } =
     hour,
     dark: () => darkness,
     night,
+    shadowReach,
     views(n) {
       n = Math.max(1, Math.round(n));
       while (list.length < n) {

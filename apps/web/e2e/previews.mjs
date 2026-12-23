@@ -48,14 +48,14 @@ const GAMES = {
     ready: "window.__lcg && window.__lcg.dressed()",
     secs: 9,
     drive: `${prelude}
-      const coop = [[-8.5, -9.5], [8.5, 9.5]]; // PENS in ayam-map.ts
+      const coop = [[-10.5, -12.5], [10.5, 12.5]]; // PENS in ayam-map.ts
       const taken = new Set();
-      // staging: each team starts 6 m out from its own coop gate, a chicken 1.2 m ahead, between the players and the gate,,
+      // staging: each team starts 6 m out from its own coop gate, a chicken 1.2 m ahead, between the players and the gate,
       // so a catch, a carry and a point all fit in the clip
       if (t === 0) {
         const n = [0, 0];
         pads.forEach((p, i) => {
-          const id = p.player.id, tm = h.team(id), [cx, cz] = coop[tm], s = tm ? -1 : 1, x = cx + s * 6, z = cz + (n[tm]++ - 1.5) * 2.2;
+          const id = p.player.id, tm = h.team(id), [cx, cz] = coop[tm], s = tm ? -1 : 1, x = cx + s * 6, z = cz + (n[tm]++ - 1.5) * 1.5;
           h.teleport(id, x, z);
           h.face(id, (-s * Math.PI) / 2);
           h.park(i, x - s * 1.2, z, 0); // awake, 1.2 m ahead (as in the PounceDrill story)
@@ -63,7 +63,11 @@ const GAMES = {
       }
       pads.forEach((p) => {
         const id = p.player.id, [x, , z] = h.pos(id);
-        if (h.holding(id)) { const [cx, cz] = coop[h.team(id)]; go(p, x, z, cx, cz); return hold(p, "Pounce", false); }
+        if (h.holding(id)) {
+          const [cx, cz] = coop[h.team(id)], out = h.team(id) ? -1 : 1, lined = Math.abs(z - cz) < 0.5; // line up with the gate first: lanterns and fence stand either side of it
+          go(p, x, z, lined ? cx : cx + out * 3.9, cz);
+          return hold(p, "Pounce", false);
+        }
         const c = near(h.hens(), x, z, (c) => c.state === "loose" && !taken.has(c));
         if (!c) return p.rest(0);
         taken.add(c);

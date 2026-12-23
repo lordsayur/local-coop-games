@@ -78,11 +78,11 @@ export const LastCall: Story = {
   args: { players: 2 },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 });
-    for (let i = 0; i < 15; i++) lcg().pen(i, i < 8 ? 0 : 1);
+    for (let i = 0; i < 19; i++) lcg().pen(i, i < 10 ? 0 : 1);
     await until(() => expect(lcg().left()).toBeLessThanOrEqual(15), { timeout: SLOW });
     expect(sceneOf(canvasElement).results).toBeUndefined();
     lcg().warp(20);
-    await until(() => expect(sceneOf(canvasElement).title).toBe("Team Biru wins! 8 to 7"), { timeout: SLOW });
+    await until(() => expect(sceneOf(canvasElement).title).toBe("Team Biru wins! 10 to 9"), { timeout: SLOW });
   },
 };
 
@@ -144,11 +144,11 @@ export const Playthrough: Story = {
     const open = () => {
       const f = lcg().field();
       const near = (x: number, z: number) => (p: P) => [0, 2, 4].some((dx) => Math.hypot(p.x - x - dx, p.z - z) < p.r + 0.7);
-      for (let z = 9; z >= 6; z -= 0.5)
-        for (let x = -9.5; x <= -6.5; x += 0.5)
+      for (let z = 11; z >= 6.5; z -= 0.5)
+        for (let x = -15; x <= -11.5; x += 0.5)
           if ([0, 2, 4].every((dx) => clear(x + dx, z, 0.8)) && ![...f.spots, ...f.rocks].some(near(x, z))) return { x, z };
-      for (const k of ["spots", "rocks"] as const) (f[k] as P[]) = f[k].filter((p) => !near(-8, 8)(p));
-      return { x: -8, z: 8 };
+      for (const k of ["spots", "rocks"] as const) (f[k] as P[]) = f[k].filter((p) => !near(-13, 8)(p));
+      return { x: -13, z: 8 };
     };
     const faceEast = (id: string) => lcg().face(id, Math.PI / 2);
     lcg().rain(false); // no showers until the weather step: puddles and mud would change the runs
@@ -236,7 +236,7 @@ export const Playthrough: Story = {
       await until(() => expect(lcg().state(A)).toBe("prone"), { timeout: SLOW });
       expect(lcg().holding(C)).toBe(true);
       expect(lcg().state(C)).toBe("walk");
-      lcg().teleport(C, -20, 14);
+      lcg().teleport(C, -22, 14.5);
       await until(() => expect(lcg().state(A)).toBe("walk"), { timeout: SLOW });
     });
 
@@ -251,7 +251,7 @@ export const Playthrough: Story = {
     await step("raid the rival coop: a settled chicken is flushed out, one point off", async () => {
       lcg().warp(5); // the two in A's coop settle down
       const h = lcg().hens().find((c) => c.state === "pen" && c.team === 0)!;
-      const z = Math.min(-9, Math.max(-10, h.z)); // through the gate gap
+      const z = Math.min(pen.z + 0.5, Math.max(pen.z - 0.5, h.z)); // through the gate gap
       lcg().teleport(B, h.x + 4.05, z);
       lcg().face(B, -Math.PI / 2);
       const before = lcg().score()[0];

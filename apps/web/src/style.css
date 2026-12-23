@@ -636,6 +636,42 @@ button:active,
   color: var(--muted);
   margin-top: 0.3rem;
 }
+/* Ayam Rush: a pill per team either side of the clock (which floats in the gap), the count under the clock */
+.hud.duel {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  grid-template-columns: 1fr 8.5rem 1fr;
+  align-items: start;
+  gap: 0;
+  padding: 0 0 6px;
+  min-width: 0;
+  overflow: visible;
+  background: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+.hud.duel .team {
+  margin: 0;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background: var(--sheen), var(--surface);
+  box-shadow: 0 4px 0 var(--edge);
+  white-space: nowrap;
+}
+.hud.duel .team b {
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.hud.duel small {
+  justify-self: center;
+  margin-top: 2.7rem;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: var(--surface);
+  color: inherit;
+  white-space: nowrap;
+}
 
 /* phone controller */
 .play {

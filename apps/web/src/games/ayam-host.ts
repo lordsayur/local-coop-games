@@ -37,6 +37,11 @@ const LOOK = 2; // ...for this many seconds
 const PRONE_MISS = 0.95;
 const PRONE_HIT = 0.35;
 const ROOST = 4000; // ms in a coop before a chicken settles down and can be flushed out again
+const SWEEP = 2.6; // m: how far a broom reaches
+const GUARD = 2.5; // m round a coop: in here its own team can sweep raiders away
+const SWEEP_CD = 1; // s between two sweeps; the swing itself is the first SWING of it
+const SWING = 0.35;
+const HOMEWARD = 1.1; // s a swept raider flies, back to their own yard
 const LAST_CALL = 15; // s left once no chicken is loose (golden ones included)
 const FLEE = 3.6;
 const ROUND = 240;
@@ -53,7 +58,7 @@ const PALM = 1.2; // the kit's coconut palm is short beside these houses
 const MISS = ["Aduh!", "Oops!", "Alamak!", "Boing!", "Splat!", "Adoi!"];
 const GOT = ["Dapat!", "Gotcha!", "Kena!", "Yay!"];
 
-type Mode = "walk" | "dive" | "prone" | "down";
+type Mode = "walk" | "dive" | "prone" | "down" | "swept"; // swept: flying home, hit by a broom
 interface Avatar {
   mesh: THREE.Group;
   fig: Buddy;
@@ -76,6 +81,13 @@ interface Avatar {
   prop?: Loose; // the crate or barrel in your hands
   near?: Loose; // ...the one you could pick up now
   grab?: Loose; // ...the one you pressed for
+  foe?: Avatar; // the raider your broom would hit now
+  swat: boolean; // the press was for the broom
+  sweepT: number; // seconds until the next sweep
+  broom: THREE.Group;
+  home: { x: number; z: number }; // your place in your own yard
+  from: { x: number; z: number }; // where a broom hit you
+  wrong: boolean; // told that this is not your coop
   safe: number; // seconds in which nobody can knock you down (again)
   hold?: Chick;
   team: number;
@@ -167,6 +179,20 @@ interface Tree {
   still: boolean; // done swaying: its instance is left alone
 }
 
+/** A penyapu lidi (coconut-leaf broom), bristles away from you along +z. */
+const makeBroom = () => {
+  const g = new THREE.Group();
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.9, 6), clay(0xb98a52));
+  const lidi = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.24, 0.65, 9), clay(0xe0b75e));
+  stick.position.y = -0.45;
+  lidi.position.y = -1.15;
+  g.add(stick, lidi);
+  for (const m of [stick, lidi]) m.castShadow = true;
+  const pivot = new THREE.Group();
+  g.rotation.x = -Math.PI / 2;
+  pivot.add(g);
+  return pivot;
+};
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -204,6 +230,11 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     n.sprite.visible = !!finish;
     scene.add(n.sprite);
     coopTags.push(n);
+    const broom = makeBroom(); // leans by the gate: this is where you defend
+    broom.scale.setScalar(1.6);
+    broom.position.set(pen.x + pen.s * (PEN_W / 2 + 0.2), 2.25, pen.z + 1.5);
+    broom.rotation.set(Math.PI / 2 - 0.12, 0, 0);
+    scene.add(broom);
     const p = makeCar(t ? 0xb8c0c8 : 0xe9dfc8, !!t); // Biru has a saloon, Kuning a pickup
     p.position.set(PARKED_CARS[t].x, 0, PARKED_CARS[t].z);
     p.rotation.y = t ? Math.PI : 0;
@@ -340,13 +371,17 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     mark.add(disc);
     mark.visible = false;
     scene.add(g, shadow, halo, mark);
-    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, btn: false, aim: 0, mark, disc, safe: 0, team, catches: 0, gold: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, halo, pin, pinT: 4, told: 0, word: "" });
+    const broom = makeBroom();
+    broom.position.set(0, 1, 0.25);
+    broom.visible = false;
+    g.add(broom);
+    avatars.set(p.id, { mesh: g, fig, shadow, ix: 0, iz: 0, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, air: false, state: "walk", st: 0, want: 0, btn: false, aim: 0, mark, disc, swat: false, sweepT: 0, broom, home: spawn(team, k), from: { x: 0, z: 0 }, wrong: false, safe: 0, team, catches: 0, gold: 0, tilt: 0, squash: 0, walk: 0, spin: 0, hurt: 0, punch: 0, splash: 0, who: p, halo, pin, pinT: 4, told: 0, word: "" });
   };
   for (const p of room.players.values()) add(p);
   room.onJoin = add;
-  // the phone: its button says what a press does now (Pounce / Throw / Grab), the pad takes your team colour, and big moments get a word and a buzz
+  // the phone: its button says what a press does now (Pounce / Throw / Grab / Sweep), the pad takes your team colour, and big moments get a word and a buzz
   const tell = (a: Avatar, f: Feedback) => room.send(a.who, f);
-  const word = (a: Avatar) => (a.hold || a.prop ? "Throw" : a.near ? "Grab" : "Pounce");
+  const word = (a: Avatar) => (a.hold || a.prop ? "Throw" : a.foe ? "Sweep" : a.near ? "Grab" : "Pounce");
   const sync = (a: Avatar, now: number) => {
     a.told = now;
     a.word = word(a);
@@ -355,8 +390,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
   room.onInput = (p, d) => {
     const a = avatars.get(p.id);
     const s = d as InputState | null;
-    // press to throw a chicken or grab a prop; else hold to aim and let go to pounce, or to throw the prop (latched: it can arrive just before you can act)
-    if (a && s?.pounce === true && !a.btn) (a.btn = true), (a.grab = a.hold ? undefined : a.near), a.hold || a.grab ? (a.want = 0.15) : (a.aim = 1e-3);
+    // press to throw a chicken, grab a prop or sweep a raider; else hold to aim and let go to pounce, or to throw the prop (latched: it can arrive just before you can act)
+    if (a && s?.pounce === true && !a.btn) (a.btn = true), (a.swat = !a.hold && !!a.foe), (a.grab = a.hold ? undefined : a.near), a.hold || a.swat || a.grab ? (a.want = 0.15) : (a.aim = 1e-3);
     else if (a && a.btn && s?.pounce !== true) {
       if (a.aim && s) a.want = 0.15; // a phone that dropped out lets go without a jump
       a.btn = false;
@@ -594,6 +629,35 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     sfx.play("thwack");
     tell(b, { note: h ? "Tackled!" : "Knocked over!", buzz: 200 });
     tell(by, { note: h ? "Tackle!" : "Hit!", flash: "pounce" });
+  };
+
+  /** Rivals at your own coop within reach of a broom, nearest first: also flat on the floor, just up again or in mid-jump, so a raider cannot keep jumping. */
+  const raiders = (a: Avatar, reach: number) => {
+    const p = a.mesh.position;
+    const d = (b: Avatar) => Math.hypot(b.mesh.position.x - p.x, b.mesh.position.z - p.z);
+    const at = (b: Avatar) => inPen(b.mesh.position.x, b.mesh.position.z, GUARD) === a.team;
+    return at(a) ? [...avatars.values()].filter((b) => b.team !== a.team && b.state !== "swept" && at(b) && d(b) < reach).sort((x, y) => d(x) - d(y)) : [];
+  };
+  /** The raider a press would sweep away now: you need free hands, and to be on your feet. */
+  const intruder = (a: Avatar) => (a.state !== "walk" || a.air || a.hold || a.prop || a.aim || a.sweepT > 0 || over ? undefined : raiders(a, SWEEP)[0]);
+  /** Swing the broom: every raider in reach flies back to their own yard and drops what they hold. */
+  const sweep = (a: Avatar) => {
+    const p = a.mesh.position;
+    const hit = raiders(a, SWEEP + 0.5); // a little more than promised: they moved since the press
+    a.swat = false;
+    a.sweepT = SWEEP_CD;
+    sfx.play("whoosh", { pitch: 0.8 });
+    if (hit[0]) a.mesh.rotation.y = Math.atan2(hit[0].mesh.position.x - p.x, hit[0].mesh.position.z - p.z);
+    for (const b of hit) {
+      const q = b.mesh.position;
+      fall(b, HOMEWARD, "SAPU!", hex(tone(TEAM_COLORS[a.team]).getHex()));
+      Object.assign(b, { state: "swept", from: { x: q.x, z: q.z }, air: true, vx: 0, vz: 0, kx: 0, kz: 0, vy: 0, want: 0, safe: SAFE, hurt: HOMEWARD + 0.5 });
+      ring(q.x, 0, q.z, 0xffffff, 1.8);
+      burst(q.x, 0.6, q.z, 0xfff3df, { n: 22, speed: 3.5, up: 2.5, life: 0.7 });
+      sfx.play("thwack");
+      tell(b, { note: "Swept home!", buzz: 250 });
+      tell(a, { note: "Swept away!", flash: "pounce", buzz: 60 });
+    }
   };
 
   /** The pounce you would make now: its speeds, the ground it passes over (walls stop it) and where the hands come down. */
@@ -839,8 +903,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     h.release = finish ? 0 : performance.now() + 4500;
     h.penT = performance.now();
     if (finish) teamScore[team] += worth(h);
-    if (credit && credit.team === team) credit.catches++, (credit.gold += +h.gold), tell(credit, { note: h.gold ? `Golden! +${GOLD}` : "+1!", flash: "pounce", buzz: h.gold ? 200 : 40 });
-    else if (credit) tell(credit, { note: "Wrong coop!" });
+    if (credit) credit.catches++, (credit.gold += +h.gold), tell(credit, { note: h.gold ? `Golden! +${GOLD}` : "+1!", flash: "pounce", buzz: h.gold ? 200 : 40 });
     sfx.play("ding", { pitch: team ? 0.75 : 1 }); // each coop has its own note
     const col = TEAM_COLORS[team];
     burst(h.x, 0.6, h.z, col, { n: 16, speed: 2.4, up: 2.5, life: 0.8 });
@@ -864,7 +927,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     sfx.play("squawk");
     sfx.play("thwack");
     tell(a, { note: "Raid!", flash: "pounce" });
-    for (const b of avatars.values()) if (b.team === t) tell(b, { note: "Coop raided!", buzz: 120 });
+    for (const b of avatars.values()) if (b.team === t) tell(b, { note: "Raid! Sweep them!", buzz: 120 });
   };
   const tripOnRock = (a: Avatar, rock: Rock) => {
     const [fx_, fz_] = facing(a);
@@ -1008,7 +1071,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       kneeL = kneeR = 0.5 * (1 - up);
       legL = Math.sin(t * 14) * 0.25 + 0.2;
       legR = -Math.sin(t * 14) * 0.25 + 0.2;
-    } else if (a.state === "down") {
+    } else if (a.state === "down" || a.state === "swept") {
       tilt = -1.5;
       drop = 0.74;
       lean = 0.1;
@@ -1020,8 +1083,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       legL = -1.3 + Math.sin(t * 13) * 0.4; // on the back, legs kicking at the sky
       legR = -1.3 - Math.sin(t * 13) * 0.4;
     } else if (a.hold || a.prop) (arms = -2.85 + Math.sin(t * 18) * 0.1), (elbow = -0.2), (armsOut = -0.05); // a wriggling chicken (or a crate) held up high
+    else if (a.broom.visible) (arms = -1.1), (elbow = -0.4), (armsOut = -0.15);
     else if (a.punch > 0) (arms = -Math.PI / 2), (elbow = -0.1);
     else if (a.aim > 0.1) (arms = 0.9), (elbow = -0.3), (lean = 0.5); // low, arms back, ready to spring
+    const swing = a.sweepT - (SWEEP_CD - SWING); // seconds of the swing left
+    a.broom.visible = a.state === "walk" && !a.hold && !a.prop && (!!a.foe || swing > 0);
+    a.broom.rotation.set(0.25, swing > 0 ? 1.5 - 3 * (1 - swing / SWING) : 0.7, 0); // right across in front of you
     a.tilt = ease(a.tilt, tilt, a.state === "dive" ? 30 : 16);
     k.body.rotation.x = a.tilt;
     k.body.position.y = (a.air ? 0 : Math.abs(Math.sin(a.walk)) * 0.05 * speed) + 0.9 * (1 - Math.cos(a.tilt)) - drop * Math.min(1, Math.abs(Math.sin(a.tilt)) * 1.2);
@@ -1301,12 +1368,14 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
 
     // --- players ---
     for (const a of avatars.values()) {
-      a.near = within(a);
+      a.sweepT = Math.max(0, a.sweepT - dt);
+      a.foe = intruder(a);
+      a.near = a.foe ? undefined : within(a);
       a.safe = Math.max(0, a.safe - (a.state === "down" ? 0 : dt));
       if (word(a) !== a.word || now - a.told > 3000) sync(a, now); // on change, and now and then for a phone that reloaded
       a.hurt = Math.max(0, a.hurt - dt);
       a.punch = Math.max(0, a.punch - dt);
-      if (a.want > 0 && !over && a.state === "walk" && !a.air) (a.want = 0), a.hold ? throwHen(a) : a.grab ? take(a, a.grab) : a.prop ? hurl(a) : dive(a);
+      if (a.want > 0 && !over && a.state === "walk" && !a.air) (a.want = 0), a.hold ? throwHen(a) : a.swat ? sweep(a) : a.grab ? take(a, a.grab) : a.prop ? hurl(a) : dive(a);
       a.want = Math.max(0, a.want - dt);
       if (a.aim) a.aim += dt;
       if ((a.state === "prone" || a.state === "down") && !a.air) {
@@ -1322,6 +1391,19 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     for (let s = 0; s < steps; s++) {
       for (const a of avatars.values()) {
         const p = a.mesh.position;
+        if (a.state === "swept") {
+          // home over the roofs, spinning, whatever is in between
+          a.st = Math.max(0, a.st - h);
+          const u = 1 - a.st / HOMEWARD;
+          p.set(THREE.MathUtils.lerp(a.from.x, a.home.x, u), 24 * u * (1 - u), THREE.MathUtils.lerp(a.from.z, a.home.z, u));
+          a.mesh.rotation.y += 14 * h;
+          if (u >= 1) {
+            Object.assign(a, { state: "down", st: 0.7, air: false, vy: 0, squash: 0.8 });
+            burst(p.x, 0.1, p.z, 0xfff3df, { n: 14, speed: 2.5, up: 0.8, life: 0.5 });
+            sfx.play("thud");
+          }
+          continue;
+        }
         const g = grip(field, p.x, p.z);
         if (a.state === "walk") {
           const e = Math.min(1, GRIP * (g.kind === "mud" ? 0.4 : g.kind === "puddle" ? 0.7 : 1) * h);
@@ -1407,9 +1489,12 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       }
       if (a.state === "down" && Math.random() < dt * 8) burst(p.x, p.y + 1.9, p.z, 0xffd661, { n: 1, speed: 1, up: 0.4, life: 0.6 });
       if (a.state === "dive" && Math.random() < dt * 25) burst(p.x - Math.sin(a.mesh.rotation.y) * 0.4, p.y + 0.8, p.z - Math.cos(a.mesh.rotation.y) * 0.4, 0xffffff, { n: 1, speed: 0.4, up: 0.1, life: 0.35 });
-      // bring the chicken home: inside a coop it is locked in (and counts for that coop, whoever put it there)
+      // bring the chicken home: inside your own coop it is locked in; in the rival coop you just keep it
       const pen = inPen(p.x, p.z);
-      if (a.hold && pen >= 0 && !a.air) {
+      const wrong = !!a.hold && pen === 1 - a.team;
+      if (wrong && !a.wrong) tell(a, { note: "Not your coop!" });
+      a.wrong = wrong;
+      if (a.hold && pen === a.team && !a.air) {
         const hh = a.hold;
         a.hold = undefined;
         const r = penRect(pen);
@@ -1423,11 +1508,11 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     // --- aiming: the arc of the jump, and a ring where the hands would land that lights up when a chicken will be in it ---
     let n = 0;
     for (const a of avatars.values()) {
-      const k = a.near;
+      const k = a.foe ? { ...a.foe.mesh.position, disc: { r: RADIUS } } : a.near;
       a.mark.visible = (!!k || a.aim > 0) && a.state === "walk" && !a.air && !a.hold && !over && !show;
       if (!a.mark.visible) continue;
       if (k) {
-        // a ring round the crate you can pick up
+        // a ring round the crate you can pick up, or the raider you can sweep away
         a.mark.position.set(k.x, 0.09, k.z);
         a.mark.scale.setScalar((k.disc.r + 0.35) / CATCH);
         a.mark.material.color.copy(WHITE);
@@ -1566,6 +1651,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
     }
     let speed = 0;
     let wings = 0;
+    let herd = -1; // the team of whoever it runs from
     if (c.state === "pen") {
       const team = c.team;
       const r = penRect(team);
@@ -1608,6 +1694,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         if (near && nd < R) {
           if (!c.scared) c.think = Math.min(c.think, 0.16 + Math.random() * 0.1); // a fresh scare: forget the old stroll
           c.scared = true;
+          herd = near.team;
           c.think -= h;
           if (c.think <= 0) {
             c.think = (0.16 + Math.random() * 0.1) * (c.gold ? 0.7 : 1); // it reacts a little late: that is what makes it catchable
@@ -1635,7 +1722,8 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
           c.blocked += h;
           if (c.blocked > 0.3) (c.blocked = 0), (c.side = -c.side), (c.dir += c.side * 1.7);
         } else c.blocked = 0;
-        if (c.gold && inPen(p.x, p.z) >= 0) (c.x = ox), (c.z = oz), (c.dir += Math.PI); // too clever to walk into a coop: it has to be carried (or thrown) in
+        const pen = inPen(p.x, p.z);
+        if (pen >= 0 && (c.gold || herd !== pen)) (c.x = ox), (c.z = oz), (c.dir += Math.PI); // never strolls into a coop: its own team has to chase it in (a golden one: carry or throw it)
         else (c.x = p.x), (c.z = p.z);
       } else if (!air) {
         const p = { x: c.x, z: c.z };
@@ -1643,7 +1731,14 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
         c.x = p.x;
         c.z = p.z;
       }
-      if (!air && inPen(c.x, c.z) >= 0) lock(c, inPen(c.x, c.z), c.by); // walked in on its own (herded), or thrown in
+      const pen = air ? -1 : inPen(c.x, c.z);
+      if (pen >= 0 && (herd === pen || c.by?.team === pen)) lock(c, pen, c.by); // chased in, or thrown in, by that coop's own team
+      else if (pen >= 0) {
+        // dropped or thrown in by anyone else: it flaps out again over the side fence
+        if (c.by) tell(c.by, { note: "Not your coop!" });
+        Object.assign(c, { by: undefined, vy: 5.5, kx: 0, kz: (Math.sign(c.z - PENS[pen].z) || 1) * 5, stun: 0.5 });
+        sfx.play("squawk");
+      }
       if (c.stun <= 0 && !air) c.by = undefined;
     }
     // look
@@ -1681,7 +1776,7 @@ export function arena(root: HTMLElement, room: Room, finish: Finish | undefined,
       state: (id: string) => at(id)?.state,
       team: (id: string) => at(id)?.team,
       holding: (id: string) => !!at(id)?.hold,
-      pounce: (id: string) => ((at(id).grab = undefined), (at(id).want = 0.15)),
+      pounce: (id: string) => ((at(id).grab = undefined), (at(id).swat = false), (at(id).want = 0.15)),
       aim: (id: string) => (at(id)?.mark.visible ? { x: at(id).mark.position.x, z: at(id).mark.position.z, hit: at(id).disc.material.opacity > 0.3 } : null),
       show: () => (show ? (show.out ? "out" : show.got ? "got" : "fly") : ""),
       catches: (id: string) => at(id)?.catches,

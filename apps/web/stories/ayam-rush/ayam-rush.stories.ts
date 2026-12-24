@@ -243,6 +243,82 @@ export const Props: Story = {
   },
 };
 
+/**
+ * Whose coop is it? A chicken never strolls in by itself; only the coop's own team can put one in (carried, thrown or
+ * chased); and a raider who keeps jumping is swept home with the broom, even while flat on the floor.
+ */
+export const Defend: Story = {
+  args: { players: 2 },
+  play: async ({ canvasElement, step }) => {
+    const [a, b] = sceneOf(canvasElement).pads;
+    await waitFor(() => expect(lcg()).toBeDefined(), { timeout: 15000 });
+    const [A, B] = [a.player.id, b.player.id];
+    const pen = PENS[0]; // A's coop
+    const frames = async (n: number) => { for (let i = 0; i < n; i++) await new Promise((f) => requestAnimationFrame(f)); };
+    lcg().rain(false);
+    const field = lcg().field();
+    field.rocks.length = field.spots.length = 0;
+    for (let i = 0; i < 19; i++) lcg().park(i, 20, -18 + i * 0.3);
+
+    await step("a rival carries a chicken in: they keep it, no point", async () => {
+      lcg().teleport(A, -20, 16);
+      lcg().give(B, 0);
+      lcg().teleport(B, pen.x + pen.s, pen.z);
+      await until(() => expect(noteText(b)).toBe("Not your coop!"), { timeout: SLOW });
+      expect(lcg().holding(B)).toBe(true);
+      expect(lcg().score()).toEqual([0, 0]);
+    });
+    await step("a rival throws one in: it flaps out again", async () => {
+      lcg().teleport(B, pen.x + pen.s * 4.4, pen.z);
+      lcg().face(B, (-pen.s * Math.PI) / 2);
+      const s0 = lcg().sfx().length;
+      await b.tap("Pounce");
+      await until(() => expect(heard(s0)).toContain("squawk"), { timeout: SLOW });
+      await until(() => expect(lcg().hens()[0].y).toBe(0), { timeout: SLOW });
+      expect(inPen(lcg().hens()[0].x, lcg().hens()[0].z)).toBe(-1);
+      expect(lcg().score()).toEqual([0, 0]);
+      lcg().park(0, 20, -18);
+    });
+    await step("chickens left alone at the gate stay out", async () => {
+      lcg().teleport(B, 20, 16);
+      for (let i = 1; i < 9; i++) lcg().park(i, pen.x + pen.s * 2.8, pen.z - 0.7 + i * 0.15, 0);
+      await frames(150);
+      expect(lcg().score()).toEqual([0, 0]);
+      for (let i = 1; i < 9; i++) lcg().park(i, 20, -18 + i * 0.3);
+    });
+    await step("a raider flat in the coop is swept home, and the rest of the chickens stay", async () => {
+      for (let i = 0; i < 3; i++) lcg().pen(i, 0);
+      lcg().warp(5);
+      const roost = penSlot(0, 0);
+      await until(() => expect(Math.hypot(lcg().hens()[0].x - roost.x, lcg().hens()[0].z - roost.z)).toBeLessThan(0.1), { timeout: SLOW });
+      lcg().teleport(A, pen.x + pen.s * 1.2, pen.z + 2.6); // beside the coop
+      lcg().teleport(B, roost.x + pen.s * 4.05, Math.min(pen.z + 0.5, Math.max(pen.z - 0.5, roost.z)));
+      lcg().face(B, (-pen.s * Math.PI) / 2);
+      await b.tap("Pounce");
+      await until(() => expect(lcg().score()[0]).toBe(2), { timeout: SLOW });
+      expect(noteText(a)).toBe("Raid! Sweep them!");
+      await until(() => expect(btnText(a)).toBe("Sweep"), { timeout: SLOW });
+      await a.tap("Pounce");
+      await until(() => expect(lcg().state(B)).toBe("swept"), { timeout: SLOW });
+      expect(noteText(b)).toBe("Swept home!");
+      await until(() => expect(lcg().state(B)).toBe("walk"), { timeout: SLOW });
+      expect(lcg().pos(B)[0]).toBeGreaterThan(10); // their own yard
+      expect(lcg().score()[0]).toBe(2);
+      await until(() => expect(btnText(a)).toBe("Pounce"), { timeout: SLOW });
+    });
+    await step("away from your own coop there is no broom", async () => {
+      lcg().teleport(A, -14, 8);
+      lcg().teleport(B, -12.5, 8);
+      await frames(10);
+      expect(btnText(a)).toBe("Pounce");
+      lcg().teleport(A, PENS[1].x + 1, 0);
+      lcg().teleport(B, PENS[1].x + 2.4, 0); // the raider: only B may sweep here
+      await until(() => expect(btnText(b)).toBe("Sweep"), { timeout: SLOW });
+      expect(btnText(a)).toBe("Pounce");
+    });
+  },
+};
+
 /** Ten pounces from close up (under 1.6 m): a chicken never dodges those, so catching is skill, not luck. */
 export const PounceDrill: Story = {
   args: { players: 2 },
@@ -485,7 +561,7 @@ export const Playthrough: Story = {
       await until(() => expect(sceneOf(canvasElement).results).toBeDefined(), { timeout: SLOW });
       const r = sceneOf(canvasElement).results!;
       expect(r).toHaveLength(3);
-      expect(sceneOf(canvasElement).title).toMatch(/^Team Biru wins! \d+ to [01]$/); // a chicken may wander into a coop by itself
+      expect(sceneOf(canvasElement).title).toMatch(/^Team Biru wins! \d+ to [01]$/); // B may have chased one into their own coop
       expect(r.find((x) => x.id === A)!.detail).toMatch(/^3 caught/);
       expect(room.players.size).toBe(3);
       expect(lcg().sfx()).toEqual(expect.arrayContaining(["horn", "fanfare"])); // a horn came with every car's warning

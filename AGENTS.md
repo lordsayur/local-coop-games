@@ -138,6 +138,14 @@ exists.
   events ("→ ◆ Tamoi", "+B$4.50", "Overboard!"). Dev-only `window.__lcg` hooks (`boat`, `place`, `spawnAt(tambing, place)`, `give`, `custs`, `quiet`, `addJunk`,
   `ship`, `bench`, `warp`...) drive `stories/tambang-rush` (Round, Teams, Lobby, Playthrough). Check: `e2e/tambang-map.mjs` (villages spread out, every berth reachable,
   destinations, fares, handling and braking, walls). `kit/tag.ts` has the floating labels: `tag` (a name or score, also Ayam Rush) and `card` (any drawing).
+- Kikik (`games/kikik*.ts`, id `kikik`): kite fighting (the Brunei word for a kite; the diamond shape is ours, not checked against a real kikik). Modes Free for all and Teams (Biru/Kuning by join order; team-mates' strings
+  pass each other, kite and string in the team's colour, its heart and tail in the player's). 180 s, most cuts wins; a cut flier is down 5 s, then up again on a new string that is untouchable for 2.5 s (owner's choice, 2026-12-24).
+  Stick walks, Pull in / Let out work the string (9-28 m); the kite has NO steering: string length picks its height, and three wind layers (`LAYERS`, each its own direction and speed, always apart from its neighbours', gliding to a new
+  one every 14-26 s) push it sideways. Two bamboo masts carry a flag and a sign (arrow: up = away from us; m/s) at each layer's real height. `kikik-map.ts` is the whole simulation, pure (`step`, `Flier`, `Touch`, `crossing`, `pitch`, `think`):
+  strings touch where they cross on the screen (seen from `eye`) AND are within `CATCH` 2.5 m in depth; else one passes over the other (`misses`, an open ring that shrinks as they get nearer; the nearer string is drawn on top). A kite left alone sinks where the wind is under `HOLD` 7 m/s (`sink`, the weaker the faster) until it lands (down 5 s, nobody's point); walking or working the string lifts it (owner's choices, 2026-12-24). A string's thickness is kept per metre from the kite (`thick`); at a touch both lose `WEAR * (REST + speed of both strings through it)`, less for a string that runs, so the one
+  that runs spreads its wear and the one that stands still is sawn through in one place. A lone player gets a "Village kid" (`think`). One fixed camera (`CAM`), low behind the fliers; every wind blows away from it, and the check proves each
+  kite stays on a 16:9 screen, so re-run it after changing FIELD, MAX or CAM. The set is Panjat Kelapa's `kampong(scene, "field")`: no near crowd, bunting, tall palms or birds under the strings. `kikik-art.ts`: `kite`, `twine` (a ribbon as thick
+  and as red as its wear), `mast`, `wisps`. Dev-only `window.__lcg` hooks (`flier`, `place`, `len`, `thin`, `safe`, `wind`, `sink`, `touches`, `misses`, `warp`...) drive `stories/kikik` (Round, Teams, Solo, Lobby, Crossed, Playthrough). Check: `e2e/kikik-map.mjs`.
 - Models (`tools/blender/`): Python that runs inside Blender (MCP `execute_blender_code`, or `blender -b -P`):
   `exec(open("tools/blender/build_all.py").read())` rebuilds and exports every `.glb`. `lib.py` is the builder (1 unit = 1 m, front = -Y,
   one mesh per model, a shared vertical gradient palette atlas `palette.png` where each colour is a dark->light band picked by UV, bevel 0.03
@@ -160,8 +168,8 @@ exists.
 - Checks (Playwright; header of each lists setup): `e2e/join.mjs` (join, move, drop),
   `e2e/session.mjs` (rejoin keeps seat, host reload keeps code and positions, new session),
   `e2e/flow.mjs` (Ayam Rush: names, ready, cancel, countdown, pounce, coop, summary, time limit, play again; dev server only),
-  `e2e/ayam-map.mjs` (Ayam Rush level data), `e2e/tambang-map.mjs` (Tambang Rush map and handling), `e2e/coin-map.mjs` (Coin Clash level data) and `e2e/panjat-map.mjs` (Panjat Kelapa rules,
-  roles and reachability); no browser, Node 22.18+ (or `--experimental-strip-types`),
+  `e2e/ayam-map.mjs` (Ayam Rush level data), `e2e/tambang-map.mjs` (Tambang Rush map and handling), `e2e/coin-map.mjs` (Coin Clash level data) `e2e/panjat-map.mjs` (Panjat Kelapa rules,
+  roles and reachability) and `e2e/kikik-map.mjs` (Kikik physics, cutting and balance); no browser, Node 22.18+ (or `--experimental-strip-types`),
   `e2e/controls.mjs` (stick/button placement and input), `e2e/scan.mjs` (typing, saved name, fake-camera scan, scan again after a session, manifest,
   offline reload). Run from the repo root with `npm i --no-save playwright` done.
   Screenshots matter: layout bugs do not fail these, so look at `flow.mjs`'s output.

@@ -7,7 +7,7 @@
  */
 export type Sound =
   | "whoosh" | "thud" | "splash" | "squelch" | "pop" | "cluck" | "squawk" | "ding" | "thwack" | "crash"
-  | "horn" | "fall" | "bonk" | "rumble" | "thunder" | "tick" | "whistle" | "fanfare";
+  | "horn" | "fall" | "bonk" | "rumble" | "thunder" | "tick" | "whistle" | "fanfare" | "scrape" | "snap";
 
 const MAX_VOICES = 12;
 const GAP = 80; // ms between two of the same sound
@@ -132,6 +132,8 @@ const RECIPES: Record<Sound, (c: AudioContext, t: number, p: number, v: number) 
     lfo.stop(t + 0.6);
     return 0.6;
   },
+  scrape: (c, t, p, v) => (hiss(c, t, "bandpass", 3200 * p, 4200 * p, 0.16, 0.22 * v, 0.03, 5), 0.18), // string sawing on string
+  snap: (c, t, p, v) => (hiss(c, t, "highpass", 2500, 900, 0.06, 0.8 * v), tone(c, t, "sawtooth", 900 * p, 140 * p, 0.22, 0.25 * v), 0.25), // ...and giving way
   fanfare: (c, t, p, v) => {
     [523, 659, 784, 1047].forEach((f, i) => tone(c, t + i * 0.13, "triangle", f * p, f * p, i === 3 ? 0.7 : 0.16, 0.3 * v));
     return 1.1;

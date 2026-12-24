@@ -1286,3 +1286,52 @@ header .unready {
   font-size: 0.95rem;
   font-weight: 900;
 }
+/* Kikik: a strip under the fliers' feet; each name has a bar of string out, coloured by its thinnest spot */
+.hud.kites {
+  top: auto;
+  right: auto;
+  bottom: 0.4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 96%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.15rem 1.1rem;
+  padding: 0.35rem 0.9rem 0.45rem;
+}
+.hud.kites div {
+  gap: 0.1rem 0.45rem;
+}
+.hud.kites .team {
+  margin-top: 0;
+}
+.hud.kites .team ~ div:not(.team) span {
+  padding-left: 0;
+}
+.hud.kites span {
+  max-width: 7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hud.kites .down span {
+  opacity: 0.5;
+}
+.hud.kites u {
+  grid-column: 1 / -1;
+  height: 5px;
+  border-radius: 3px;
+  background: #0005;
+  overflow: hidden;
+  text-decoration: none;
+}
+.hud.kites .team u {
+  display: none;
+}
+.hud.kites s {
+  display: block;
+  height: 100%;
+}

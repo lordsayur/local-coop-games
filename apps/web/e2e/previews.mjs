@@ -108,6 +108,26 @@ const GAMES = {
         if (d < 2) p.rest(0); else go(p, b.x, b.z, to.x, to.z, Math.max(0.2, Math.min(1, d / 10)));
       });`,
   },
+  // two pairs with crossed strings: one of each pair keeps its string running and cuts the other
+  kikik: {
+    story: "kikik--round",
+    ready: "window.__lcg",
+    secs: 8,
+    drive: `${prelude}
+      const ids = pads.map((p) => p.player.id);
+      if (t === 0) {
+        h.wind([[-0.7, 5], [0.7, 6], [0.7, 8]]); // low blows left, the rest right: 10 m and 16 m of string lean apart
+        ids.forEach((id, i) => { h.safe(id, 0); h.len(id, i % 2 ? 15 : 10.5); h.thin(id, i % 2 ? 1 : i ? 0.6 : 0.4); h.place(id, [-4, -9, 8, 3][i], i < 2 ? 3 : 1); });
+      }
+      pads.forEach((p, i) => {
+        const f = h.flier(ids[i]);
+        if (i % 2 === 0) return p.stick(0, 0.25 * Math.sin(t * 2 + i), 0);
+        const touching = h.touches().some((c) => c.a === ids[i] || c.b === ids[i]);
+        const out = f.len > 24 ? false : f.len < 14 ? true : down.has(ids[i] + "Let out");
+        hold(p, "Let out", touching && out);
+        hold(p, "Pull in", touching && !out);
+      });`,
+  },
 };
 
 // A fake clock: performance.now and requestAnimationFrame stand still until `__vt.step(ms)` moves them one frame.

@@ -30,7 +30,7 @@ const RIM = 9.8; // the rope round both palms: the camera stays inside it, the c
 
 /** The trunk's radius at height y: a gentle taper from a swollen foot. */
 export const rad = (y: number) => 0.33 - 0.09 * clamp(y / TREE, 0, 1) + 0.2 * Math.exp(-Math.max(0, y) / 0.28);
-const SOFT = clay(0xffffff, { vertexColors: true, roughness: 0.75, sheen: 0, bump: 0.02, side: THREE.DoubleSide }); // leaves that the wind shader must leave alone
+export const SOFT = clay(0xffffff, { vertexColors: true, roughness: 0.75, sheen: 0, bump: 0.02, side: THREE.DoubleSide }); // leaves that the wind shader must leave alone
 const TIN = clay(0xffffff, { vertexColors: true, roughness: 0.5, metalness: 0.3, sheen: 0, bump: 0.004 });
 const NEST = new THREE.MeshBasicMaterial({ color: 0xc23a20, transparent: true, opacity: 0.45, depthWrite: false });
 
@@ -484,8 +484,8 @@ const poses = (two: THREE.InstancedMesh[][], n: number, up: (i: number) => boole
   two.forEach((ims, p) => ims.forEach((im) => ((im.count = k[p]), (im.instanceMatrix.needsUpdate = true))));
 };
 
-/** Neighbours: each kind is two poses (watching, and arms up), every copy instanced; `cheer` sets them jumping. */
-const crowd = (root: THREE.Object3D) => {
+/** Neighbours, none standing further south than `south`: each kind is two poses (watching, and arms up), every copy instanced; `cheer` sets them jumping. */
+const crowd = (root: THREE.Object3D, south: number) => {
   const watch = (b: Buddy) => ((b.chest.rotation.x = -0.12), (b.armL.rotation.z = 0.1), (b.armR.rotation.z = -0.1), (b.foreL.rotation.x = b.foreR.rotation.x = -0.35));
   const POSES: ((b: Buddy) => void)[] = [
     watch,
@@ -500,7 +500,7 @@ const crowd = (root: THREE.Object3D) => {
   const N = 54;
   for (let i = 0; i < N; i++) {
     const [x, z, ry] = round((i + r() * 0.5) / N, RIM + 0.75 + (i % 3) * 0.7 + r() * 0.3);
-    if (z < 0 && Math.abs(x) < 3.2) continue; // the balai's guests want to see as well
+    if (z > south || (z < 0 && Math.abs(x) < 3.2)) continue; // the balai's guests want to see as well
     spots[i % looks.length].push({ x, z, ry: ry + (r() - 0.5) * 0.5, s: i % 5 === 2 ? 0.66 : 0.9 + r() * 0.08, ph: r() * 6.3 });
   }
   const kinds = looks.map((look, k) => ({
@@ -577,14 +577,15 @@ const wau = (root: THREE.Object3D, from: V3, c: C, trim: C, ph: number) => {
   };
 };
 
-let built: ReturnType<typeof build> | undefined;
+const built: Partial<Record<"palms" | "field", ReturnType<typeof build>>> = {};
 /** The whole set. Built once and moved from the lobby to each round: it is a lot of small pieces. */
-export function kampong(scene: THREE.Scene) {
-  built ??= build();
-  scene.add(built.root);
-  return built;
+export function kampong(scene: THREE.Scene, use: "palms" | "field" = "palms") {
+  const set = (built[use] ??= build(use === "field"));
+  scene.add(set.root);
+  return set;
 }
-function build() {
+/** `open`: a clear field for Kikik, seen from the south only: no mats, nobody and no bunting on the near side, no tall palms or stray kites under its strings. */
+function build(open: boolean) {
   const root = new THREE.Group();
   const set = new THREE.Group(); // everything that stands still: one mesh per material
   const r = rng(77);
@@ -606,7 +607,7 @@ function build() {
   for (let i = 0; i < POSTS; i++) {
     const [x, z] = round(i / POSTS, RIM);
     const [x1, z1] = round((i + 1) / POSTS, RIM);
-    const tall = i % 2 === 0;
+    const tall = i % 2 === 0 && !(open && z > -4); // a low rope only, where the camera looks over it
     if (tall) torch(set, x, z, 3.3);
     else pole(set, 0.045, 0.04, 1.05, 0xb8a45a, x, 0, z, { n: 6, top: 0xd4c47c });
     for (const h of [0.55, 0.95]) cable(set, [x, h, z], [x1, h, z1], 0.07, 0xd9b77a, 0.02);
@@ -616,7 +617,7 @@ function build() {
     }
   }
   // at each palm's foot: a sisal mat, a coil of rope, a basket and the coconuts that came down before
-  for (const p of PALMS) {
+  if (!open) for (const p of PALMS) {
     pole(set, 1.5, 1.5, 0.05, 0xc9ae74, p.x, 0, p.z, { n: 28 });
     for (const q of [0.75, 1.15, 1.46]) mesh(set, dye(new THREE.TorusGeometry(q, 0.028, 5, 36).rotateX(Math.PI / 2), 0xa8854e), V, p.x, 0.05, p.z);
     for (let i = 0; i < 3; i++) mesh(set, dye(new THREE.TorusGeometry(0.3 - i * 0.02, 0.045, 6, 18).rotateX(Math.PI / 2), 0xd0a868), V, p.x - 2.1, 0.05 + i * 0.075, p.z - 1.2);
@@ -733,7 +734,7 @@ function build() {
 
   // --- what grows ---
   const free = (x: number, z: number, d: number) =>
-    off(x, z) > RIM + 3.4 && x < RIVER - 2 && Math.abs(x - ROAD_X) > 3.6 + d && !(x > PADI.x0 - 1 && x < PADI.x0 + PADI.w * PADI.nx + 1 && z > PADI.z0 - 1.5 && z < PADI.z0 + PADI.d * PADI.nz + 1) &&
+    !(open && z > 2 && Math.abs(x) < 27) && off(x, z) > RIM + 3.4 && x < RIVER - 2 && Math.abs(x - ROAD_X) > 3.6 + d && !(x > PADI.x0 - 1 && x < PADI.x0 + PADI.w * PADI.nx + 1 && z > PADI.z0 - 1.5 && z < PADI.z0 + PADI.d * PADI.nz + 1) &&
     ![...HOMES.map(([a, b]) => [a, b]), ...FARMS.map(([a, b]) => [a, b])].some(([a, b]) => Math.hypot(x - a, z - b) < 5.4 + d) && Math.hypot(x, z + 13.6) > 4 + d && !(x < -16 && x > -25 && Math.abs(z) < 9 + d) && Math.hypot(x - 18, z + 12) > 4.5;
   const scatter = (n: number, d: number, s0: number, s1: number, zone: (x: number, z: number) => boolean = () => true) => {
     const out: THREE.Matrix4[] = [];
@@ -744,7 +745,8 @@ function build() {
     return out;
   };
   const near = (x: number, z: number) => Math.hypot(x, z) < 36;
-  for (const k of [1, 2]) root.add(shades(copies(grove(k), [...scatter(8, 1, 1.7, 2.4, near), ...scatter(13, 1, 1.8, 2.6)]), k));
+  const clear = (x: number, z: number) => !open || z < -44 || (Math.abs(x) > 27 && z < 4); // palms this tall would stand among the strings
+  for (const k of [1, 2]) root.add(shades(copies(grove(k), [...scatter(8, 1, 1.7, 2.4, (x, z) => near(x, z) && clear(x, z)), ...scatter(13, 1, 1.8, 2.6, clear)]), k));
   root.add(shades(copies(banana(), scatter(20, 0.6, 1, 1.4, near)), 3), shades(copies(papaya(), scatter(9, 0.5, 1, 1.3, near)), 4), shades(copies(rambutan(), scatter(9, 1.5, 1, 1.35)), 5));
   root.add(copies(hibiscus(), [...scatter(20, 0, 1, 1.4, near), ...[-15.6, -13.8, 5.2, 13.4].map((x, i) => put(x, -14.9, i, 1.15))]));
   root.add(copies(fern(), scatter(90, 0, 0.8, 1.4, near), false));
@@ -781,14 +783,14 @@ function build() {
   root.add(grass);
 
   // --- what moves ---
-  const people = crowd(root);
+  const people = crowd(root, open ? 1 : 99);
   const drum = drummers(root, 0, -13.35);
   const kids: V3[] = [[-13, 1.5, 14.6], [12.5, 1.5, 14.9]];
-  for (const [i, [x, , z]] of kids.entries()) {
+  if (!open) for (const [i, [x, , z]] of kids.entries()) {
     person(set, x, 0, z, 0.2, VILLAGERS[i * 3], (b) => ((b.root.scale.setScalar(0.8)), (b.armL.rotation.x = b.armR.rotation.x = -2.1), (b.chest.rotation.x = -0.15)));
   }
   root.add(bake(set));
-  const kites = [wau(root, kids[0], 0xd8483a, 0xf2c84b, 0), wau(root, kids[1], 0x3f7fc0, 0xf4ecd8, 2.4)];
+  const kites = open ? [] : [wau(root, kids[0], 0xd8483a, 0xf2c84b, 0), wau(root, kids[1], 0x3f7fc0, 0xf4ecd8, 2.4)];
   const cars = [car(0xd8603f), car(0x4f8fb8, true)].map((g, i) => {
     const lane = i % 2 ? 1 : -1;
     g.scale.setScalar(1.1);
@@ -829,7 +831,7 @@ function build() {
   mesh(swift, dye(new THREE.ConeGeometry(0.07, 0.36, 5).rotateX(Math.PI / 2), 0x2f2a30), V, 0, 0, 0);
   for (const s of [-1, 1]) cube(swift, 0.42, 0.015, 0.1, 0x2f2a30, s * 0.24, 0, -0.02, { rot: [0, s * 0.55, 0] });
   const swifts = copies(swift, Array.from({ length: 12 }, () => put(0, 0)), false);
-  root.add(swifts);
+  if (!open) root.add(swifts); // over the field they would read as torn kites
   // fireflies, only after dark
   const F = 90;
   const seat = Array.from({ length: F }, (_, i) => (i % 3 ? round(r(), RIM + 3 + r() * 6) : round(r(), 3 + r() * 5)));
@@ -908,7 +910,7 @@ function build() {
         lay(flight, i);
       }
       done(flight);
-      flight.visible = u < 1;
+      flight.visible = u < 1 && !open;
       for (let i = 0; i < 12; i++) {
         const [a, l] = [t * (0.75 + (i % 4) * 0.09) * (i % 2 ? 1 : -1) + i * 1.9, 5 + (i % 5) * 1.6];
         m.compose(v.set(PALMS[i % 2].x + Math.cos(a) * l, 13.5 + (i % 4) * 0.9 + Math.sin(t * 0.9 + i) * 1.3, Math.sin(a) * l), q.setFromEuler(e.set(0, i % 2 ? -a : Math.PI - a, i % 2 ? 0.5 : -0.5)), s3.set(1 - 0.25 * Math.abs(Math.sin(t * 11 + i)), 1, 1));

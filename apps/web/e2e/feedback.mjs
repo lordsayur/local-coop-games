@@ -49,6 +49,7 @@ const site = `http://localhost:${s.port}/`;
 const desktop = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const iphone = await webkit.launch();
 const shot = (page, name) => process.env.SHOTS && page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) });
+const FIRST = ".feedback .ask:nth-of-type(1) textarea"; // the question that must be answered
 const errors = [];
 const open = async (b, opts, hash) => {
   const ctx = await b.newContext(opts);
@@ -72,34 +73,43 @@ try {
   await shot(home, "home");
   await home.click(".topbar .fb");
   const nasty = "The boat is stuck, @lordsayur!\n```\n# big ![x](http://e.vil/x.png) <img src=x>";
-  await home.fill(".feedback textarea", nasty);
+  assert.equal(await home.locator(".feedback .pick").count(), 6, "five games and the app itself");
+  await home.fill(FIRST, nasty);
+  await home.click(".feedback .send"); // no game picked: nothing is sent
+  await home.waitForFunction(() => document.querySelector(".feedback .msg").textContent === "Pick a game first.");
+  assert.equal(issues.length, 0);
+  await home.click(".feedback .pick:nth-child(4)");
+  await home.click(".feedback .pick:nth-child(6)");
+  assert.equal(await home.textContent(".feedback .msg"), "");
+  await home.locator(".feedback textarea").last().fill("Row under a titi");
   await shot(home, "home-form");
   await home.click(".feedback .send");
   await home.waitForSelector(".feedback .msg a");
   assert.equal(await home.getAttribute(".feedback .msg a", "href"), "https://github.com/lordsayur/local-coop-games/issues/1");
-  assert.equal(await home.inputValue(".feedback textarea"), "");
+  assert.equal(await home.inputValue(FIRST), "");
   await shot(home, "home-sent");
   const [bug] = issues;
   assert.equal(bug.url, "/repos/lordsayur/local-coop-games/issues");
   assert.equal(bug.auth, "Bearer t0ken");
   assert.deepEqual(bug.labels, ["bug"]);
-  assert.ok(bug.title.startsWith("[Bug] The boat is stuck"), bug.title);
-  assert.ok(bug.body.startsWith(`\`\`\`\`text\n${nasty}\n\`\`\`\`\n`), bug.body); // one tick more than theirs: all of it stays plain text
-  assert.ok(bug.body.includes("From: home page\nBrowser: Mozilla"), bug.body);
+  assert.ok(bug.title.startsWith("[Bug] Tambang Rush, App / other: The boat is stuck"), bug.title);
+  assert.ok(bug.body.startsWith(`\`\`\`\`text\nWhat happened?\n${nasty}\n\nHow can we make it happen again?\nRow under a titi\n\`\`\`\`\n`), bug.body); // one tick more than theirs: all of it stays plain text
+  assert.ok(bug.body.includes("Game: Tambang Rush, App / other\nFrom: home page\nBrowser: Mozilla"), bug.body);
 
   // 2. a big screen's lobby: typing P, W, A, S, D and space writes, and drives nobody
   const lobby = async () => {
     const big = await open(desktop, { viewport: { width: 1280, height: 720 } }, "#/host/kikik");
     await big.click(".topbar .fb");
-    await big.locator(".feedback textarea").pressSequentially("was d");
+    await big.locator(FIRST).pressSequentially("was d");
     await big.keyboard.press("Control+p");
-    assert.equal(await big.inputValue(".feedback textarea"), "was d");
+    assert.equal(await big.inputValue(FIRST), "was d");
     assert.equal(await big.locator(".players li").count(), 0, "a test player joined from the form");
     await big.click(".feedback .mode:nth-child(2)");
     await big.click(".feedback .send");
     await big.waitForSelector(".feedback .msg a");
-    const idea = issue("[Suggestion] was d");
+    const idea = issue("[Suggestion] Kikik: was d");
     assert.deepEqual(idea.labels, ["enhancement"]);
+    assert.ok(idea.body.includes("What is your idea?\nwas d\n```") && idea.body.includes("Game: Kikik\n"), idea.body);
     assert.ok(idea.body.includes("From: big screen, kikik"), idea.body);
     await big.context().close();
   };
@@ -129,18 +139,22 @@ try {
     await page.waitForSelector(".play .fb", { state: "visible" });
     state();
     await page.tap(".play .fb");
-    for (const sel of [".feedback", ".feedback .mode:nth-child(1)", ".feedback .mode:nth-child(3)", ".feedback textarea", ".feedback .send"]) await onScreen(page, sel);
-    await page.fill(".feedback textarea", `Fun! From ${name}`);
+    for (const sel of [".feedback", ".feedback .mode:nth-child(1)", ".feedback .mode:nth-child(3)", ".feedback .send"]) await onScreen(page, sel);
+    assert.ok(await page.isChecked(".feedback .pick:nth-child(2) input"), "the room's game is picked");
+    await shot(page, `${name}-form-top`);
+    await page.fill(FIRST, `Fun! From ${name}`);
     await page.tap(".feedback .mode:nth-child(3)");
+    await page.locator(".feedback .ask textarea").last().scrollIntoViewIfNeeded();
+    await onScreen(page, ".feedback .send"); // always in reach
     await shot(page, `${name}-form`);
     state({ phase: "playing", inRound: true }); // a round starts: the form makes way, the words stay
     await page.waitForSelector(".feedback", { state: "hidden" });
     state();
     await page.tap(".play .fb");
-    assert.equal(await page.inputValue(".feedback textarea"), `Fun! From ${name}`);
+    assert.equal(await page.inputValue(FIRST), `Fun! From ${name}`);
     await page.tap(".feedback .send");
     await page.waitForSelector(".feedback .msg a");
-    const sent = issue(`[Feedback] Fun! From ${name}`);
+    const sent = issue(`[Feedback] Ayam Rush: Fun! From ${name}`);
     assert.ok(sent.body.includes("From: phone controller, ayam-rush"), sent.body);
     assert.ok(!JSON.stringify(sent).match(new RegExp(`Aminah|${code}`)), "the name or room code went public");
     await page.context().close();
@@ -158,12 +172,12 @@ try {
 
   // 4. GitHub is down: the text stays, and a filled-in GitHub page is offered
   down = true;
-  await home.fill(".feedback textarea", "Try & fail");
+  await home.fill(FIRST, "Try & fail");
   await home.click(".feedback .send");
   await home.waitForSelector('.feedback .msg a[href*="/issues/new?"]');
   const q = new URL(await home.getAttribute(".feedback .msg a", "href")).searchParams;
-  assert.deepEqual([q.get("title"), q.get("body"), q.has("labels")], ["[Bug] ", "Try & fail\n\n(home page)", false]);
-  assert.equal(await home.inputValue(".feedback textarea"), "Try & fail");
+  assert.deepEqual([q.get("title"), q.get("body"), q.has("labels")], ["[Bug] Tambang Rush, App / other: ", "What happened?\nTry & fail\n\nGame: Tambang Rush, App / other\n(home page)", false]);
+  assert.equal(await home.inputValue(FIRST), "Try & fail");
   await shot(home, "home-failed");
   down = false;
 

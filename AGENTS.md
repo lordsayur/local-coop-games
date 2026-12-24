@@ -21,7 +21,7 @@ exists.
   tries direct for 7 s (`DIRECT_MS`), then the relay, and stays on it for reconnects. On only when the build has `VITE_RELAY` (`wss://...`; `pages.yml` takes it from the
   repository variable of that name) and never with a foreign `?peer=` (the desktop app). The first host's key owns a code for 12 h; only the
   origins in `wrangler.jsonc` may connect. No `package.json`: run it with `npx wrangler@4 dev` in that folder; `relay.yml` deploys it when it changes on `main`. Live: `local-coop-games-relay.local-coop-games-relay.workers.dev`. Check: `e2e/relay.mjs` (setup in its header).
-- Feedback: `apps/web/src/feedback.ts` is the 💬 button (`feedbackButton(where)`: shared header, phone header; hidden and closed while playing) and its form. It posts to
+- Feedback: `apps/web/src/feedback.ts` is the 💬 button (`feedbackButton(where)`: shared header, phone header; hidden and closed while playing) and its form: kind, then which games (at least one, or "App / other"; the list is `games`, the one you are at is ticked), then that kind's own questions (`KINDS[kind].asks`, only the first must be answered). It posts to
   `/feedback` on the relay Worker (URL from `VITE_RELAY`, also in the desktop build), which opens a PUBLIC issue in `REPO` with the secret `FEEDBACK_TOKEN` (repository secret, a fine-grained
   token for this repo with Issues: write; `relay.yml` uploads it on deploy). Strangers' text goes in a code block (no @mentions, links, HTML); never add player names or room codes. At most 50 issues a day, 10 per address.
   Whatever fails (no token, offline, limit) falls back to a filled-in GitHub page, without `labels` (GitHub answers 404 to people who may not set them). Check: `e2e/feedback.mjs` (self-contained, fake GitHub).

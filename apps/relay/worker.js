@@ -47,7 +47,7 @@ function fence(text) {
 }
 const clean = (s, max) => (typeof s === "string" ? s.replace(/\r\n?/g, "\n").replace(/[^\P{C}\n\u200d]/gu, "").trim().slice(0, max).toWellFormed() : "");
 
-/** POST {kind, text, place} -> {url} of the new public issue. Needs the secret FEEDBACK_TOKEN (fine-grained, this repo, Issues: write). */
+/** POST {kind, title, text, games, place} (desktop apps up to 0.1.7 send no title or games) -> {url} of the new public issue. Needs the secret FEEDBACK_TOKEN (fine-grained, this repo, Issues: write). */
 async function feedback(req, env) {
   const origin = req.headers.get("Origin") ?? "";
   if (!LOCAL.test(origin) && !LAN.test(origin) && !env.ORIGINS.split(" ").includes(origin)) return new Response("Origin not allowed", { status: 403 });
@@ -55,20 +55,22 @@ async function feedback(req, env) {
   if (req.method !== "POST") return say(405, { error: "POST only" });
   if (!(Number(req.headers.get("Content-Length") ?? NaN) <= MAX_FRAME)) return say(413, { error: "too long" });
   const m = await req.json().catch(() => null);
-  const text = clean(m?.text, 1000);
+  const text = clean(m?.text, 2000);
   if (!text || !Object.hasOwn(KINDS, m.kind)) return say(400, { error: "bad message" });
   if (!env.FEEDBACK_TOKEN) return say(503, { error: "not set up" });
   const limit = env.FEEDBACK.get(env.FEEDBACK.idFromName("all"));
   if (!(await limit.allow(req.headers.get("CF-Connecting-IP") ?? ""))) return say(429, { error: "too many today" });
 
   const [name, labels] = KINDS[m.kind];
-  const line = text.replace(/\s+/g, " ");
-  const about = `From: ${clean(m.place, 60).replace(/\n/g, " ") || "?"}\nBrowser: ${clean(req.headers.get("User-Agent"), 250) || "?"}`;
+  const line = (clean(m.title, 200) || text).replace(/\s+/g, " ");
+  const games = (Array.isArray(m.games) ? m.games : []).slice(0, 20).map((g) => clean(g, 40).replace(/\n/g, " ")).filter(Boolean);
+  const topic = games.length ? `${games.length > 2 ? `${games.length} games` : games.join(", ")}: ` : "";
+  const about = `${games.length ? `Game: ${games.join(", ")}\n` : ""}From: ${clean(m.place, 60).replace(/\n/g, " ") || "?"}\nBrowser: ${clean(req.headers.get("User-Agent"), 250) || "?"}`;
   const res = await fetch(`${env.GITHUB_API ?? "https://api.github.com"}/repos/${env.REPO}/issues`, {
     method: "POST",
     headers: { Authorization: `Bearer ${env.FEEDBACK_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "feedback-form" },
     body: JSON.stringify({
-      title: `[${name}] ${line.length > 70 ? `${line.slice(0, 69).toWellFormed()}…` : line}`,
+      title: `[${name}] ${topic}${line.length > 70 ? `${line.slice(0, 69).toWellFormed()}…` : line}`,
       body: `${fence(text)}\n\nSent by a player with the in-app form.\n\n${fence(about)}`,
       labels,
     }),

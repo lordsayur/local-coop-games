@@ -2,25 +2,21 @@ import { games, type Cleanup, type Game } from "./games";
 import { joinRoom, type Link, type PhoneState, type Status, type Welcome } from "./net";
 
 /**
- * The phone shell, the same for every game: name (editable, pencil icon) and Ready in the header; once ready the controller gives way to one Unready button until the round starts;
- * the game's own controller in the lobby and in the round, and a message otherwise.
+ * The phone shell, the same for every game: the name (editable, pencil icon) and Ready / Unready in the header, and below it
+ * the game's own controller, in the lobby (also once ready: play on while the others get ready) and in the round; a message otherwise.
  */
 export function phone(app: HTMLElement, roomCode: string): Cleanup {
   app.className = "play";
   app.innerHTML = `<header><b class="title">Joining ${roomCode.replace(/[^A-Z0-9]/gi, "")}…</b>
       <label class="who"><input class="name" maxlength="16" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Your name (tap to edit)" />
         <svg class="pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></label>
-      <button class="ready" hidden>Ready</button></header>
-    <div class="deck"><div class="zone left"></div><div class="zone mid"></div><div class="zone right"></div></div>
-    <section class="waiting" hidden><button class="unready">Unready</button><p class="hint"></p></section>
-    <div class="rotate" role="alert"><b>↻</b>Turn your phone sideways to play</div>`;
+      <button class="ready" hidden>Ready</button><button class="unready" hidden>Unready</button></header>
+    <div class="deck"><div class="zone left"></div><div class="zone mid"></div><div class="zone right"></div></div>`;
   const header = app.querySelector<HTMLElement>("header")!;
   const titleEl = app.querySelector<HTMLElement>(".title")!;
   const input = app.querySelector<HTMLInputElement>(".name")!;
   const button = app.querySelector<HTMLButtonElement>(".ready")!;
   const unready = app.querySelector<HTMLButtonElement>(".unready")!;
-  const waiting = app.querySelector<HTMLElement>(".waiting")!;
-  const hint = app.querySelector<HTMLElement>(".hint")!;
   const deck = app.querySelector<HTMLElement>(".deck")!;
   const zones = { left: deck.querySelector<HTMLElement>(".left")!, mid: deck.querySelector<HTMLElement>(".mid")!, right: deck.querySelector<HTMLElement>(".right")! };
   // everything a controller or message put on the deck
@@ -47,9 +43,8 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
     view = () => {};
     kind = "";
     deck.style.opacity = "1";
-    deck.hidden = false;
     clearDeck();
-    waiting.hidden = button.hidden = true; // the name stays editable even when the session is over
+    button.hidden = unready.hidden = true; // the name stays editable even when the session is over
     const p = document.createElement("p");
     p.className = "note";
     p.textContent = text;
@@ -63,19 +58,24 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
   const onState = (s: PhoneState) => {
     title("connected");
     const gathering = s.phase === "lobby" || s.phase === "countdown";
-    const waits = gathering && s.ready; // ready: the controller steps aside, one Unready button stays
     button.hidden = !gathering || s.ready;
-    waiting.hidden = !waits;
-    deck.hidden = waits;
+    unready.hidden = !gathering || !s.ready;
+    if (gathering && s.ready) titleEl.textContent = s.phase === "countdown" ? `Starting in ${s.secs}…` : "Waiting for the others…";
     input.readOnly = s.phase === "playing"; // no accidental renames mid-round
     header.classList.toggle("lock", input.readOnly);
-    hint.textContent = s.phase === "countdown" ? `Starting in ${s.secs}…` : "Waiting for the others…";
     if (document.activeElement !== input) input.value = s.name; // never overwrite while typing
 
     // which controller belongs to this phase; a new kind swaps it, the same kind keeps it running
     const k = s.phase === "playing" ? (s.inRound ? "play" : "wait") : s.phase === "ended" ? "over" : "lobby";
     if (k === kind) return;
+    const was = kind;
     kind = k;
+    if (game && link && ((was === "lobby" && k === "play") || (was === "play" && k === "lobby")) && game.lobby?.controller === game.play.controller) {
+      // the same pad: keep it, so a thumb already on the stick goes on working; only the last view's words and colour go
+      deck.querySelectorAll<HTMLElement>(".pad-btn").forEach((b) => (b.textContent = b.dataset.label ?? ""));
+      deck.style.removeProperty("--tint");
+      return;
+    }
     view();
     view = () => {};
     clearDeck();
@@ -100,13 +100,28 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") input.blur();
   });
-  button.onclick = () => link?.setReady(true);
+  button.onclick = () => (link?.setReady(true), (wantFull = true), full());
   unready.onclick = () => link?.setReady(false);
 
-  // Controllers are landscape. Android can lock it (installed app or fullscreen); iPhone Safari
-  // cannot, so the stylesheet also covers a portrait phone with a "turn your phone" screen.
+  // Controllers are landscape, always. A portrait phone gets the controller drawn sideways (style.css:
+  // works everywhere, also with the phone's rotation lock on). Android can do better: full screen from
+  // the first tap (browsers insist on a tap), with the real orientation locked and no browser bars.
   const orientation = screen.orientation as unknown as { lock?(o: string): Promise<void>; unlock?(): void } | undefined;
-  orientation?.lock?.("landscape").catch(() => {});
+  const lockLandscape = () => orientation?.lock?.("landscape").catch(() => {});
+  lockLandscape(); // the installed app may do it at once
+  let wantFull = matchMedia("(pointer: coarse)").matches && !matchMedia("(display-mode: standalone)").matches;
+  const full = () => {
+    if (!wantFull || !document.fullscreenEnabled || document.fullscreenElement) return;
+    wantFull = false; // whoever leaves full screen is not dragged back by every tap, only by Ready
+    document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(lockLandscape, () => {});
+  };
+  const tapped = (e: Event) => !(e.target as Element).closest(".who") && full();
+  const noMenu = (e: Event) => e.target !== input && e.preventDefault(); // a long press is playing, not a menu
+  app.addEventListener("pointerup", tapped);
+  app.addEventListener("contextmenu", noMenu);
+  // The keyboard comes up the way the phone is held: while typing, so does the name field.
+  input.addEventListener("focus", () => app.classList.add("typing"));
+  input.addEventListener("blur", () => (app.classList.remove("typing"), scrollTo(0, 0)));
 
   // Keep the screen on while playing (needs https or localhost; silently skipped otherwise).
   const keepAwake = () => navigator.wakeLock?.request("screen").then((l) => (lock = l), () => {});
@@ -161,6 +176,9 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
     view();
     link?.close();
     lock?.release().catch(() => {});
+    app.removeEventListener("pointerup", tapped);
+    app.removeEventListener("contextmenu", noMenu);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     try {
       orientation?.unlock?.();
     } catch {

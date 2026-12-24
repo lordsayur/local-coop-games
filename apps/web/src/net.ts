@@ -1,5 +1,5 @@
 import Peer, { type PeerOptions } from "peerjs";
-import { relayBase, relayHost, relayJoin, type Conn } from "./relay";
+import { NO_HOST, onLan, relayBase, relayHost, relayJoin, type Conn } from "./relay";
 
 // Peer server: `?peer=host:port/path` (or wss://host/path) in the URL, else the
 // VITE_PEER_SERVER build var, else the public PeerJS cloud. A custom server is
@@ -175,7 +175,7 @@ export class Room {
       let tries = 0;
       let failed: Error | undefined; // no peer server: the relay alone will do, if it answers
       const changed = (was: boolean) => {
-        if (this.relayed && failed) resolve();
+        if (this.relayed && (failed || onLan)) resolve();
         if (this.online !== was) this.onUpdate();
       };
       // Started only once the code is settled, so the QR code, the peer server and the relay agree on it.
@@ -232,7 +232,8 @@ export class Room {
           }
         });
       };
-      attempt();
+      if (onLan) relay();
+      else attempt();
     });
   }
 
@@ -271,7 +272,7 @@ export class Room {
       // The path can change after connecting (e.g. relay, then direct): keep checking.
       const player = p;
       watch = setInterval(async () => {
-        const route = c.peerConnection ? await routeOf(c.peerConnection).catch(() => undefined) : "relay";
+        const route = c.peerConnection ? await routeOf(c.peerConnection).catch(() => undefined) : onLan ? "LAN" : "relay";
         if (route && route !== player.route && this.conns.get(token) === c) {
           player.route = route;
           this.onUpdate();
@@ -443,6 +444,7 @@ const deviceToken = () => {
 
 /** How long the direct way gets before the relay takes over: a working one needs 1-3 s. */
 const DIRECT_MS = 7000;
+const NOT_FOUND = "Room not found. Is the host screen open? Rescan its QR code.";
 
 /**
  * Phone side: join a room by code. Resolves with the welcome and a link that reconnects
@@ -480,13 +482,14 @@ export function joinRoom(roomCode: string): Promise<{ me: Welcome; link: Link }>
     if (stopped) return;
     teardown();
     link.onStatus("reconnecting");
-    timer = setTimeout(reconnect, 2000);
+    timer = setTimeout(reconnect, 300); // most drops are blips; later tries wait longer
   };
 
   /** Direct first; if that fails or takes too long, the relay (when this build has one). */
   async function attempt(): Promise<Welcome> {
     busy = true;
     try {
+      if (onLan) return await tryOnce(true);
       if (viaRelay) return await tryOnce(true).catch(() => ((viaRelay = false), tryOnce(false)));
       if (!relayBase()) return await tryOnce(false);
       return await tryOnce(false).catch(async (direct: Error) => {
@@ -537,13 +540,13 @@ export function joinRoom(roomCode: string): Promise<{ me: Welcome; link: Link }>
             link.close();
           }
         });
-        const gone = () => fail(new Error("Connection closed."));
+        const gone = (why?: unknown) => fail(new Error(why === NO_HOST ? NOT_FOUND : "Connection closed."));
         c.on("close", gone);
         closeWhenDead(c);
         c.on("error", gone);
       };
       if (!p) return wire(relayJoin(roomCode, token));
-      p.on("error", (e) => fail(e.type === "peer-unavailable" ? new Error("Room not found. Is the host screen open? Rescan its QR code.") : e));
+      p.on("error", (e) => fail(e.type === "peer-unavailable" ? new Error(NOT_FOUND) : e));
       p.on("open", () => wire(p.connect(`lcg-${roomCode}`, { reliable: true, metadata: { token } })));
     });
   }
@@ -555,5 +558,8 @@ export function joinRoom(roomCode: string): Promise<{ me: Welcome; link: Link }>
     );
   }
 
-  return attempt().then((me) => ({ me, link }));
+  // A big screen still building its scene answers late: one more try before giving up.
+  return attempt()
+    .catch((e: Error) => (e.message === NOT_FOUND ? Promise.reject(e) : attempt()))
+    .then((me) => ({ me, link }));
 }

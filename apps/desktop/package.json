@@ -1,9 +1,9 @@
 {
   "name": "@local-coop-games/desktop",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
-  "description": "Local Co-op Games desktop app: the game, a PeerJS server and a web server in one window, so it works on a WiFi with no internet.",
+  "description": "Local Co-op Games desktop app: the game, a controller relay and a web server in one window, so it works on a WiFi with no internet.",
   "author": "lordsayur",
   "main": "main.mjs",
   "scripts": {
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "express": "^4.21.0",
-    "peer": "^1.0.2"
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "electron": "39.8.10",

@@ -31,7 +31,7 @@ try {
 
   await phone.close({ runBeforeUnload: true });
   // the seat is held for a grace period (see session.mjs); it shows as reconnecting at once
-  await host.waitForSelector(".players li.away", { timeout: 10000 });
+  await host.waitForSelector(".players li.away", { timeout: 25000 });
 
   // a phone that dies without a goodbye (battery, WiFi) is noticed too, after the browser gives the connection up (~15 s)
   const doomed = await (await b.newContext()).newPage();

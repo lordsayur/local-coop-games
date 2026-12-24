@@ -1,4 +1,4 @@
-import { feedback, type Zones } from "../controls";
+import { feedback, unturn, type Zones } from "../controls";
 import type { Link } from "../net";
 import type { Cleanup, Game } from "./index";
 import { lazyHost } from "./lazy";
@@ -50,7 +50,8 @@ const limbPads = (zones: Zones, link: Link): Cleanup => {
     let y0 = 0;
     const drag = (e: PointerEvent) => {
       const k = DRAG * (zones.mid.parentElement?.clientHeight || innerHeight);
-      const d = { x: clamp((e.clientX - x0) / k, -1, 1), y: clamp((e.clientY - y0) / k, -1, 1) };
+      const by = unturn(b, e.clientX - x0, e.clientY - y0);
+      const d = { x: clamp(by.x / k, -1, 1), y: clamp(by.y / k, -1, 1) };
       for (const l of held) state[l] = d;
       label.style.translate = `${d.x * 18}px ${d.y * 18}px`;
       dirty = true;

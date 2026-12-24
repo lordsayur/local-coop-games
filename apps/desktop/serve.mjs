@@ -1,6 +1,6 @@
-// No window: just serve the built web app + PeerJS (headless machines, and the e2e checks).
+// No window: just serve the built web app and its relay (headless machines, and the e2e checks).
 import { fileURLToPath } from "node:url";
-import { start } from "./server.mjs";
+import { addresses, start } from "./server.mjs";
 
-const { url } = await start(fileURLToPath(new URL("../web/dist", import.meta.url)), +(process.env.PORT ?? 8787));
-console.log(url);
+const { url, port } = await start(fileURLToPath(new URL("../web/dist", import.meta.url)), +(process.env.PORT ?? 8787));
+console.log(`this computer: ${url}\nphones: ${addresses().map((ip) => `http://${ip}:${port}/`).join(" or ")}`);

@@ -13,7 +13,11 @@ export interface Conn {
   on(ev: "open" | "data" | "close" | "error", fn: (d?: unknown) => void): unknown;
 }
 
+/** Served by the desktop app's own server (apps/desktop/server.mjs marks the page): its relay is the only path, no PeerJS. */
+export const onLan = !!document.querySelector('meta[name="lcg-lan"]');
+
 export const relayBase = (): string => {
+  if (onLan) return `ws://${location.host}/relay`;
   const peer = new URLSearchParams(location.search).get("peer");
   if (peer && peer !== import.meta.env.VITE_PEER_SERVER) return "";
   return (import.meta.env.VITE_RELAY ?? "").replace(/\/+$/, "");
@@ -35,11 +39,11 @@ class RelayConn implements Conn {
   }
   /** The other side is gone (or we closed it): tell the listeners once. */
   ended = false;
-  end() {
+  end(why?: number) {
     if (this.ended) return;
     this.ended = true;
     this.open = false;
-    this.emit("close");
+    this.emit("close", why);
   }
   send(d: unknown) {
     if (this.open) this.out(d);
@@ -79,10 +83,13 @@ function socket(code: string, hello: unknown, onMsg: (m: any) => void, onDown: (
   };
 }
 
-/** Phone side. "close" fires if the room has no host or the relay is unreachable. */
+/** The relay's close code for a room nobody hosts. */
+export const NO_HOST = 4004;
+
+/** Phone side. "close" fires, with the close code, if the room has no host or the relay is unreachable. */
 export function relayJoin(code: string, token: string): Conn {
   const c: RelayConn = new RelayConn({ token }, (d) => s.send(d), () => s.close());
-  const s = socket(code, { token }, (m) => (c.open || c.start(), c.emit("data", m)), () => c.end());
+  const s = socket(code, { token }, (m) => (c.open || c.start(), c.emit("data", m)), (why) => c.end(why));
   return c;
 }
 

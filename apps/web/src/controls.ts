@@ -61,6 +61,16 @@ export function feedback(zones: Zones, btns: ReadonlyMap<string, HTMLElement>): 
 }
 
 /**
+ * A finger movement on the screen as the controller sees it: a portrait phone draws the controller
+ * turned a quarter (style.css), so "right" on the pad is "down" on the glass.
+ */
+export function unturn(el: HTMLElement, dx: number, dy: number): { x: number; y: number } {
+  const play = el.closest(".play");
+  const turned = !!play && new DOMMatrix(getComputedStyle(play).transform).b > 0.5;
+  return turned ? { x: dy, y: -dx } : { x: dx, y: dy };
+}
+
+/**
  * A controller of sticks and buttons. Where things go is decided here, not per game, so every
  * game feels the same under the thumbs:
  *   one stick               → left
@@ -83,6 +93,11 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
     };
     const put = (zone: HTMLElement, el: HTMLElement) => (zone.append(el), made.push(el));
     const btns = new Map<string, HTMLButtonElement>();
+    // the phone was locked or another app opened mid-press: the lift may never be reported
+    const letGo: (() => void)[] = [];
+    const hidden = () => document.hidden && letGo.forEach((f) => f());
+    document.addEventListener("visibilitychange", hidden);
+    cleanups.push(() => document.removeEventListener("visibilitychange", hidden));
 
     const stick = (id: string, keyboard: boolean) => {
       const base = document.createElement("div");
@@ -101,13 +116,13 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
       let pid: number | null = null;
       const move = (e: PointerEvent) => {
         const r = base.getBoundingClientRect();
-        const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
-        const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
-        const len = Math.hypot(dx, dy) || 1;
+        const d = unturn(base, (e.clientX - (r.left + r.width / 2)) / (r.width / 2), (e.clientY - (r.top + r.height / 2)) / (r.height / 2));
+        const len = Math.hypot(d.x, d.y) || 1;
         const k = Math.min(1, len) / len;
-        set(dx * k, dy * k);
+        set(d.x * k, d.y * k);
       };
       base.addEventListener("pointerdown", (e) => {
+        if (pid !== null) return; // a second finger or palm does not take the stick from the thumb
         pid = e.pointerId;
         base.setPointerCapture(pid);
         move(e);
@@ -120,8 +135,8 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
         pid = null;
         set(0, 0);
       };
-      base.addEventListener("pointerup", release);
-      base.addEventListener("pointercancel", release);
+      for (const ev of ["pointerup", "pointercancel", "lostpointercapture"] as const) base.addEventListener(ev, release);
+      letGo.push(() => ((pid = null), set(0, 0)));
 
       if (keyboard) {
         const keys = new Set<string>();
@@ -166,6 +181,7 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
         b.addEventListener("pointerdown", (e) => (b.setPointerCapture(e.pointerId), set(true)));
         for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(ev, () => set(false));
         b.addEventListener("contextmenu", (e) => e.preventDefault()); // no long-press menu mid-game
+        letGo.push(() => state[def.id] && set(false));
         box.append(b);
       }
       return box;
@@ -183,9 +199,14 @@ export function controls({ sticks = [], buttons = [] }: { sticks?: [] | [string]
     const [apply, quiet] = feedback(zones, btns);
     link.onData = apply;
 
-    // ~30 Hz, only when something changed; releasing always sends the neutral state
+    // ~30 Hz, only when something changed; releasing always sends the neutral state. What is held is
+    // repeated twice a second: a new round or a reconnect made the host forget it.
+    let quietTicks = 0;
+    const held = () => Object.values(state).some((v) => (typeof v === "object" ? v.x || v.y : v));
     const timer = setInterval(() => {
-      if (dirty) flush();
+      if (!dirty && !(++quietTicks >= 15 && held())) return;
+      quietTicks = 0;
+      flush();
     }, 33);
 
     return () => {

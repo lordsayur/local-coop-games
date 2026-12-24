@@ -42,17 +42,23 @@ exists.
   screen (`lcg-mute`).
 - The session flow is shared, not per game: `Room` (net.ts) owns names, ready, the 5 s
   countdown and the phase (`lobby → countdown → playing → ended`); `host.ts` is the big-screen
-  shell (QR panel, roster, countdown, summary), `phone.ts` the phone shell (name, Ready/Wait).
+  shell (QR panel, roster, countdown, summary), `phone.ts` the phone shell (name, Ready/Unready
+  in the header; once ready the lobby controller stays playable, owner's choice 2026-12-24, and it is kept, not rebuilt, into the round so a held thumb goes on working).
+  The controller is always landscape: a portrait phone draws it a quarter turned (`#app.play` in `style.css`; size things with `--h`, 1% of its height, never `vh`), and
+  finger movements go through `unturn` (`controls.ts`). Android also goes full screen and locks landscape on the first tap. No zoom on the phone pages (`.nozoom`, `noZoom` in `main.ts`:
+  iPhones ignore the viewport tag). Check: `e2e/phone.mjs` (Android and iPhone browsers, no 3D page).
   A game only fills the stage: `play.host` builds the round from `room.players` with
   `inRound` and calls `finish(results)` once. Phone names are untrusted: use `textContent`.
-- `apps/desktop/` — offline desktop app (Electron). `server.mjs` serves the built web app and a PeerJS
-  server on ONE port (default 8787); `main.mjs` opens the host screen on the machine's LAN address, so
-  the QR code points where phones can reach it, with no internet. Phones must be on the same WiFi and
-  the OS firewall must allow the app. Phones load plain `http` there, so no in-page camera scan or PWA
-  install (the phone's own camera app opens the QR link). `npm run serve -w @local-coop-games/desktop`
+- `apps/desktop/` — offline desktop app (Electron), no internet needed. `server.mjs` serves the built web app and the controllers' relay (the protocol of
+  `apps/relay/worker.js`, in memory) on ONE port (8787, or any free one if taken). No PeerJS or WebRTC there: hotspots and OS privacy settings block its UDP, so
+  a phone that opens the page can play. The server marks the page (`<meta name="lcg-lan">`, `onLan` in `relay.ts`), whatever address it was opened with. The window is on
+  `localhost`; `host.ts` asks `/lan.json` (this computer only) every 3 s for the addresses phones can use, best first (`rank`: this computer's own hotspot, an iPhone
+  hotspot, LAN, then VMs/VPNs), so the QR code follows a network change; a button tries the next address, and a help line (mobile data, firewall) stays until a phone has
+  opened the page. `LCG_HOST_IP` forces an address. Phones must be on the same WiFi or hotspot and the OS firewall must allow the app. Phones load plain `http` there, so no
+  in-page camera scan or PWA install (the phone's own camera app opens the QR link). `npm run serve -w @local-coop-games/desktop`
   runs the same server without a window (after `npm run build`). Release: push a `v*` tag and
   `.github/workflows/desktop.yml` attaches AppImage / portable exe / dmg to a GitHub release (unsigned; the dmg is ad hoc signed so macOS says "unidentified developer" not "damaged": right-click → Open).
-  Check: run `join.mjs` and `session.mjs` with `APP="http://localhost:8787/?peer=localhost:8787"`.
+  Check: `e2e/desktop.mjs`; also `join.mjs` and `session.mjs` with `APP=http://localhost:8787/`.
 - Look: one shared header (`.topbar` in `index.html`, driven by `main.ts`) on every page except the phone controller:
   brand, "All games", "Join with phone", theme switch; a game puts its title in `.crumb` and Stop in `.slot`.
   During a round the header is hidden and the game fills the page: only the timer (`.clock`, in `.slot`) floats at the top centre, and Stop and sound show for

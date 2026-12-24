@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import type { Cleanup, Game, Options, Result } from "./games";
 import { newSession, peerSpec, Room, type Player } from "./net";
+import { onLan } from "./relay";
 
 /**
  * The big-screen shell, the same for every game: join panel with a big QR code, the ready-up
@@ -13,6 +14,7 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   app.className = "host";
   app.innerHTML = `<div class="stage"></div>
     <aside class="panel"><canvas class="qr"></canvas><b class="code"></b><small class="url"></small>
+      <button class="next" hidden></button><p class="lanhelp" hidden></p>
       <div class="modes" role="radiogroup" aria-label="Game mode" hidden></div>
       <span class="status">Opening room…</span><ul class="players"></ul>
       <div class="actions"><button class="new">New session</button></div></aside>
@@ -102,7 +104,7 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
     const here = players.filter((p) => p.connected);
     const ready = here.filter((p) => p.ready).length;
     if (status.dataset.open) {
-      status.textContent = !room.online ? "Peer server lost, retrying… (phones in the game keep playing)" : !players.length ? "Scan to join" : ph === "countdown" ? "Starting…" : `${ready}/${here.length} ready`;
+      status.textContent = !room.online ? "Connection server lost, retrying… (phones in the game keep playing)" : !players.length ? "Scan to join" : ph === "countdown" ? "Starting…" : `${ready}/${here.length} ready`;
     }
     list.replaceChildren(
       ...players.map((p) => {
@@ -124,7 +126,7 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
     }
     stop.hidden = ph !== "playing";
     count.hidden = ph !== "countdown";
-    if (!count.hidden) count.innerHTML = `<b>${room.secs}</b><span>Everyone is ready. Any player can tap “Wait” to stop.</span>`;
+    if (!count.hidden) count.innerHTML = `<b>${room.secs}</b><span>Everyone is ready. Any player can tap “Unready” to stop.</span>`;
 
     over.hidden = ph !== "ended";
     if (ph !== "ended") return over.replaceChildren();
@@ -157,17 +159,58 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   room.onUpdate = render;
   q(".new").onclick = rerun;
 
+  // Desktop app: the address phones must open depends on the network, which can change at any time
+  // (hotspot turned on later, WiFi switched). Ask the server, follow what it says.
+  let lanTimer = 0;
+  let gone = false; // this screen was left
+  let picked = ""; // the address chosen by hand, while it exists
+  const lan = async (qrFor: (base: string) => void) => {
+    const next = q<HTMLButtonElement>(".next");
+    const help = q(".lanhelp");
+    const ask = async () => {
+      const r = await fetch("lan.json").catch(() => undefined);
+      if (gone) return;
+      if (!r?.ok) return qrFor(location.origin + location.pathname); // host screen on another device: its own address works
+      const { port, ips, phoneSeen, firewall } = (await r.json()) as { port: number; ips: string[]; phoneSeen: boolean; firewall: boolean };
+      if (gone) return;
+      const at = Math.max(0, ips.indexOf(picked));
+      const ip = ips[at];
+      qrFor(ip ? `http://${ip}:${port}/` : "");
+      next.hidden = ips.length < 2;
+      next.textContent = `Page won't open? Try address ${((at + 1) % ips.length) + 1} of ${ips.length}`;
+      next.onclick = () => ((picked = ips[(at + 1) % ips.length]), ask());
+      help.hidden = !!ip && phoneSeen;
+      help.textContent = !ip
+        ? "No network. Connect this computer to WiFi or a hotspot, or share its own WiFi. The QR code appears by itself."
+        : `Phones must be on the same WiFi or hotspot as this computer. If the page won't open, turn off the phone's mobile data${
+            firewall ? ", and allow this app on the Mac: System Settings → Network → Firewall → Options." : " and allow this app in the computer's firewall."
+          }`;
+    };
+    await ask();
+    if (!gone) lanTimer = window.setInterval(ask, 3000);
+  };
+
+  let shown: string | undefined;
+  const showQr = (base: string) => {
+    if (base === shown) return;
+    shown = base;
+    const peer = onLan ? "" : peerSpec();
+    const url = base && `${base}${peer ? `?peer=${encodeURIComponent(peer)}` : ""}#/play/${game.id}/${room.code}`;
+    // drawn large, scaled down by CSS: crisp edges scan faster than a small canvas
+    const qr = q<HTMLCanvasElement>(".qr");
+    qr.hidden = !url;
+    // the library pins an inline pixel size on the canvas; drop it so CSS can scale it to the panel
+    if (url) QRCode.toCanvas(qr, url, { width: 720, margin: 2 }).then(() => qr.removeAttribute("style"));
+    q(".url").textContent = url;
+  };
+
   room.open().then(
     () => {
       const base = new URLSearchParams(location.search).get("base") ?? location.origin + location.pathname;
-      const peer = peerSpec();
-      const url = `${base}${peer ? `?peer=${encodeURIComponent(peer)}` : ""}#/play/${game.id}/${room.code}`;
-      // drawn large, scaled down by CSS: crisp edges scan faster than a small canvas
-      const qr = q<HTMLCanvasElement>(".qr");
-      // the library pins an inline pixel size on the canvas; drop it so CSS can scale it to the panel
-      QRCode.toCanvas(qr, url, { width: 720, margin: 2 }).then(() => qr.removeAttribute("style"));
+      if (gone) return;
+      if (onLan) lan(showQr);
+      else showQr(base);
       q(".code").textContent = room.code;
-      q(".url").textContent = url;
       status.dataset.open = "1";
       render();
     },
@@ -209,5 +252,5 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   addEventListener("pagehide", bye);
   // Leaving this screen (main page, New session) ends the session. A reload does not: it only
   // fires pagehide, so the code and seats are kept and the phones reconnect.
-  return () => (view(), stop.remove(), clearTimeout(asleep), bar.classList.remove("awake"), removeEventListener("mousemove", wake), room.end(), newSession(game.id), removeEventListener("pagehide", bye), removeEventListener("keydown", spawn), removeEventListener("keydown", keyDown), removeEventListener("keyup", keyUp), removeEventListener("mousedown", click));
+  return () => ((gone = true), clearInterval(lanTimer), view(), stop.remove(), clearTimeout(asleep), bar.classList.remove("awake"), removeEventListener("mousemove", wake), room.end(), newSession(game.id), removeEventListener("pagehide", bye), removeEventListener("keydown", spawn), removeEventListener("keydown", keyDown), removeEventListener("keyup", keyUp), removeEventListener("mousedown", click));
 }

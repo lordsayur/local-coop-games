@@ -30,6 +30,7 @@ function route() {
   const [, kind, a, b] = location.hash.split("/");
   const game = games.find((g) => g.id === a);
   const code = (b ?? a ?? "").toUpperCase();
+  document.documentElement.classList.toggle("nozoom", kind === "join" || kind === "play"); // both: a zoomed join page would stay zoomed as the controller
   bar!.dataset.route = kind === "host" && game ? "host" : kind === "join" || kind === "play" ? "join" : "home";
   if (kind === "host" && game) cleanup = host(app!, game, route);
   else if (kind === "play" && CODE_RE.test(code)) cleanup = phone(app!, code);
@@ -55,6 +56,12 @@ function home() {
 // Installable app: lets a phone keep this page on its Home Screen. The worker is network
 // first (see public/sw.js), so it never serves a stale app while online.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+
+// iPhones ignore the viewport tag's user-scalable=no: refuse the pinch itself on the phone pages (style.css .nozoom does the rest).
+const noZoom = (e: Event) => {
+  if (e.cancelable && document.documentElement.classList.contains("nozoom") && (e.type !== "touchmove" || (e as TouchEvent).touches.length > 1)) e.preventDefault();
+};
+for (const ev of ["gesturestart", "gesturechange", "touchmove", "dblclick"]) document.addEventListener(ev, noZoom, { passive: false });
 
 addEventListener("hashchange", route);
 route();

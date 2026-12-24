@@ -61,12 +61,16 @@ try {
   const z = () => host.evaluate(() => Object.values(JSON.parse(localStorage.getItem("lcg-session-coin-clash")).state?.pos ?? {}).map((p) => p[1]));
   await host.waitForTimeout(1200);
   const before = await z();
-  await phone.keyboard.down("ArrowUp");
-  await host.waitForTimeout(1200);
+  await phone.keyboard.down("ArrowUp"); // held until it shows: software GL can take seconds for one frame
+  let after = before;
+  const held = Date.now();
+  while (!after.some((v, i) => before[i] - v > 0.5) && Date.now() - held < 20000) {
+    await host.waitForTimeout(300);
+    after = await z();
+  }
   await phone.keyboard.up("ArrowUp");
-  await host.waitForTimeout(1200);
-  const after = await z();
   assert.ok(after.some((v, i) => before[i] - v > 0.5), `relayed stick did not move anyone (${before} -> ${after})`);
+  console.log(`relayed stick moved its player, seen after ${((Date.now() - held) / 1000).toFixed(1)} s`);
 
   // 3. nobody else can host this code, and other sites cannot use the relay
   const origin = { Origin: "http://localhost:5174" };

@@ -38,25 +38,23 @@ try {
   assert.equal(await alice.inputValue(".name"), "Alice");
   assert.equal(await alice.textContent("#app header .title"), "Ayam Rush", "the name must not be repeated in the header");
   await alice.screenshot({ path: `${SHOTS}/2-phone-lobby.png` });
-  // portrait phone: the controller is covered by "turn your phone"; sideways it is not
-  assert.equal(await alice.locator(".rotate").isVisible(), false, "rotate screen shown in landscape");
+  // portrait phone: still a landscape controller (phone.mjs checks it on real phone sizes)
   await alice.setViewportSize({ width: 390, height: 780 });
-  await alice.waitForSelector(".rotate", { state: "visible" });
+  await alice.waitForSelector(".stick", { state: "visible" });
   await alice.screenshot({ path: `${SHOTS}/2b-phone-portrait.png` });
   await alice.setViewportSize({ width: 780, height: 390 });
-  await alice.waitForSelector(".rotate", { state: "hidden" });
 
   // ready up: nothing starts until everyone is ready
   await alice.click(".ready");
   await host.waitForFunction(() => document.querySelector(".status")?.textContent === "1/2 ready");
-  // ready: the controller steps aside and one Unready button is all that is left, until the game starts
+  // ready: the controller stays, to play on while waiting; Ready becomes Unready
   await alice.waitForSelector(".unready", { state: "visible" });
-  assert.equal(await alice.locator(".stick").isVisible(), false, "controller must hide once ready");
+  assert.equal(await alice.locator(".stick").isVisible(), true, "controller must stay once ready");
   assert.equal(await alice.locator("header .ready").isVisible(), false);
   await alice.screenshot({ path: `${SHOTS}/3b-phone-ready.png` });
   await host.screenshot({ path: `${SHOTS}/3-lobby-1-ready.png` });
   await bob.click(".ready");
-  await alice.waitForFunction(() => /Starting in \d/.test(document.querySelector(".hint")?.textContent ?? ""));
+  await alice.waitForFunction(() => /Starting in \d/.test(document.querySelector("header .title")?.textContent ?? ""));
   await host.waitForSelector(".count:not([hidden])");
 
   // "unready" stops the countdown

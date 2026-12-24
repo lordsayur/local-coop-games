@@ -235,6 +235,126 @@ body:has(> .topbar:not(.awake)) .host[data-phase="playing"] {
   line-height: 1;
 }
 
+a.theme {
+  display: grid;
+  place-items: center;
+  background: var(--sheen), var(--surface2);
+  box-shadow: 0 5px 0 var(--edge);
+}
+.theme[hidden] {
+  display: none;
+}
+
+/* the feedback form (feedback.ts): upright on a phone, the way its keyboard comes up */
+.feedback {
+  width: min(94vw, 480px);
+  max-height: 96dvh;
+  overflow-y: auto;
+  padding: 1.2rem 1.4rem 1.5rem;
+  border: 0;
+  border-radius: 26px;
+  background: var(--sheen), var(--surface);
+  color: var(--fg);
+  box-shadow: 0 10px 0 var(--edge), 0 20px 40px #0005;
+}
+.feedback::backdrop {
+  background: var(--overlay);
+}
+.feedback form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.8rem;
+}
+.feedback h2 {
+  margin: 0;
+  font-weight: 900;
+}
+.feedback .mode {
+  position: relative;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.feedback .mode input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.feedback .mode:has(:checked) {
+  background: var(--sheen), var(--accent);
+  box-shadow: 0 3px 0 var(--accent-edge);
+  color: var(--ink);
+}
+.feedback .mode:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.feedback textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 0.7rem 0.9rem;
+  border: 3px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface2);
+  color: inherit;
+  font: inherit;
+  font-size: 17px; /* 16px+ stops iOS zooming into the field */
+}
+.feedback small {
+  color: var(--muted);
+}
+.feedback .msg:empty {
+  display: none;
+}
+.feedback .msg {
+  color: inherit;
+}
+.feedback .send {
+  background: var(--sheen), var(--good);
+  box-shadow: 0 5px 0 var(--good-edge);
+  color: var(--ink);
+}
+.feedback .send:disabled {
+  opacity: 0.6;
+}
+@media (max-width: 480px) {
+  .feedback {
+    padding: 1rem 0.9rem 1.3rem;
+  }
+  .feedback .mode {
+    padding: 0.4rem 0.2rem;
+    font-size: 0.8rem;
+  }
+  .feedback .mode span {
+    display: block;
+    font-size: 1.2rem;
+  }
+  .feedback .modes {
+    border-radius: 22px;
+  }
+  .feedback .mode:has(:checked) {
+    border-radius: 18px;
+  }
+  /* a phone's header: the logo and the round buttons (the home page has its own big Join) */
+  .brand span,
+  .joinpill {
+    display: none;
+  }
+}
+@media (max-height: 420px) {
+  .feedback {
+    padding-block: 0.8rem 1rem;
+  }
+  .feedback h2 {
+    display: none;
+  }
+  .feedback textarea {
+    height: 6rem;
+  }
+}
+
 /* home */
 .home {
   padding: 4vmin 5vmin;
@@ -971,6 +1091,8 @@ header .unready {
 /* phone front door */
 .joinpage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never wider than a small phone */
+  width: 100%;
   align-content: start;
   gap: 0.9rem;
   max-width: 420px;
@@ -984,6 +1106,8 @@ header .unready {
   text-shadow: 0 4px 0 var(--edge);
 }
 .joinpage input {
+  min-width: 0;
+  width: 100%;
   padding: 0.8rem 0.9rem;
   border: 3px solid var(--edge);
   border-radius: 14px;
@@ -1005,7 +1129,7 @@ header .unready {
 }
 .joinpage .manual {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.6rem;
 }
 .joinpage .code {
@@ -1037,6 +1161,7 @@ header .unready {
 }
 .joinpage a {
   text-align: center;
+  white-space: normal;
 }
 
 /* Stop sits in the shared header while a round is on */

@@ -7,11 +7,14 @@
 //   host -> server         {c, d} (tell phone c) | {c, x: 1} (drop phone c)
 //   phone <-> server       the bare d
 //   "ping" -> "pong"       answered without waking the object
+// The same Worker also turns the app's feedback form into GitHub issues: see `feedback` below.
 // Close codes: 4001 replaced by a newer host, 4003 refused, 4004 no host in this room.
 import { DurableObject } from "cloudflare:workers";
 
 const CODE = /^\/([A-HJ-NP-Z2-9]{5})$/;
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+// pages of the desktop app: feedback only (they never use this relay)
+const LAN = /^http:\/\/(10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|169\.254(\.\d+){2})(:\d+)?$/;
 const MAX_SOCKETS = 24;
 const MAX_FRAME = 8192;
 const MAX_PER_SEC = 120; // a phone sends about 30
@@ -20,9 +23,15 @@ const HOST_SILENT_MS = 150_000; // browsers slow a hidden tab's timers to one a 
 const SWEEP_MS = 10_000;
 const KEY_TTL_MS = 12 * 3600_000; // as long as the host keeps its session
 
+const KINDS = { bug: ["Bug", ["bug"]], suggestion: ["Suggestion", ["enhancement"]], feedback: ["Feedback", []] }; // title, labels
+const ISSUES_PER_DAY = 50; // from everyone together: more is spam, and the form then offers GitHub's own page
+const ISSUES_PER_IP = 10; // a day; everyone at a party has the same address
+
 export default {
   fetch(req, env) {
-    const code = new URL(req.url).pathname.match(CODE)?.[1];
+    const { pathname } = new URL(req.url);
+    if (pathname === "/feedback") return feedback(req, env);
+    const code = pathname.match(CODE)?.[1];
     if (!code) return new Response("Local Co-op Games relay");
     if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only", { status: 426 });
     const origin = req.headers.get("Origin") ?? "";
@@ -30,6 +39,56 @@ export default {
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
   },
 };
+
+/** A code block no text can break out of: no @mentions, links, images or HTML from strangers. Wrapped, as GitHub does not. */
+function fence(text) {
+  const ticks = "`".repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((t) => t.length + 1)));
+  return `${ticks}text\n${text.replace(/(.{1,90})(?:[ \t]+|\n|$)/g, "$1\n").trim()}\n${ticks}`;
+}
+const clean = (s, max) => (typeof s === "string" ? s.replace(/\r\n?/g, "\n").replace(/[^\P{C}\n\u200d]/gu, "").trim().slice(0, max).toWellFormed() : "");
+
+/** POST {kind, text, place} -> {url} of the new public issue. Needs the secret FEEDBACK_TOKEN (fine-grained, this repo, Issues: write). */
+async function feedback(req, env) {
+  const origin = req.headers.get("Origin") ?? "";
+  if (!LOCAL.test(origin) && !LAN.test(origin) && !env.ORIGINS.split(" ").includes(origin)) return new Response("Origin not allowed", { status: 403 });
+  const say = (status, m) => Response.json(m, { status, headers: { "Access-Control-Allow-Origin": origin, Vary: "Origin" } });
+  if (req.method !== "POST") return say(405, { error: "POST only" });
+  if (!(Number(req.headers.get("Content-Length") ?? NaN) <= MAX_FRAME)) return say(413, { error: "too long" });
+  const m = await req.json().catch(() => null);
+  const text = clean(m?.text, 1000);
+  if (!text || !Object.hasOwn(KINDS, m.kind)) return say(400, { error: "bad message" });
+  if (!env.FEEDBACK_TOKEN) return say(503, { error: "not set up" });
+  const limit = env.FEEDBACK.get(env.FEEDBACK.idFromName("all"));
+  if (!(await limit.allow(req.headers.get("CF-Connecting-IP") ?? ""))) return say(429, { error: "too many today" });
+
+  const [name, labels] = KINDS[m.kind];
+  const line = text.replace(/\s+/g, " ");
+  const about = `From: ${clean(m.place, 60).replace(/\n/g, " ") || "?"}\nBrowser: ${clean(req.headers.get("User-Agent"), 250) || "?"}`;
+  const res = await fetch(`${env.GITHUB_API ?? "https://api.github.com"}/repos/${env.REPO}/issues`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env.FEEDBACK_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "feedback-form" },
+    body: JSON.stringify({
+      title: `[${name}] ${line.length > 70 ? `${line.slice(0, 69).toWellFormed()}…` : line}`,
+      body: `${fence(text)}\n\nSent by a player with the in-app form.\n\n${fence(about)}`,
+      labels,
+    }),
+  }).catch((e) => ({ status: String(e) }));
+  if (res.status !== 201) return console.error("GitHub refused the issue:", res.status), say(502, { error: "GitHub refused it" });
+  return say(201, { url: (await res.json()).html_url });
+}
+
+/** Counts today's issues, in one place for the whole world. */
+export class FeedbackLimit extends DurableObject {
+  async allow(ip) {
+    const day = new Date().toISOString().slice(0, 10);
+    let s = await this.ctx.storage.get("today");
+    if (s?.day !== day) s = { day, all: 0, by: {} };
+    const mine = s.by[ip] ?? 0;
+    if (s.all >= ISSUES_PER_DAY || mine >= ISSUES_PER_IP) return false;
+    await this.ctx.storage.put("today", { day, all: s.all + 1, by: { ...s.by, [ip]: mine + 1 } });
+    return true;
+  }
+}
 
 export class RelayRoom extends DurableObject {
   rate = new WeakMap();

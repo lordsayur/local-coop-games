@@ -1,6 +1,8 @@
 name: Deploy relay
 # The Cloudflare Worker in apps/relay. Needs the repository secret CLOUDFLARE_API_TOKEN
 # ("Edit Cloudflare Workers" template). Its URL goes in the repository variable VITE_RELAY.
+# The repository secret FEEDBACK_TOKEN (fine-grained token, this repository only, Issues: read and write)
+# lets the app's feedback form open issues. Without it the form sends people to GitHub's own page.
 on:
   push:
     branches: [main]
@@ -18,7 +20,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npx --yes wrangler@4.172.1 deploy
+      - run: |
+          if [ -n "$FEEDBACK_TOKEN" ]; then
+            jq -n '{FEEDBACK_TOKEN: env.FEEDBACK_TOKEN}' > "$RUNNER_TEMP/secrets.json"
+            set -- --secrets-file "$RUNNER_TEMP/secrets.json"
+          fi
+          npx --yes wrangler@4.172.1 deploy "$@"
         working-directory: apps/relay
         env:
+          FEEDBACK_TOKEN: ${{ secrets.FEEDBACK_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

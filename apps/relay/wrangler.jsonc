@@ -5,8 +5,9 @@
   "main": "worker.js",
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RelayRoom" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }],
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RelayRoom" }, { "name": "FEEDBACK", "class_name": "FeedbackLimit" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }, { "tag": "v2", "new_sqlite_classes": ["FeedbackLimit"] }],
   // Web pages allowed to use the relay (any localhost port always is).
-  "vars": { "ORIGINS": "https://lordsayur.github.io https://local-coop-games.lordsayur.fyi" }
+  // REPO gets the feedback form's issues; the secret FEEDBACK_TOKEN comes from relay.yml.
+  "vars": { "ORIGINS": "https://lordsayur.github.io https://local-coop-games.lordsayur.fyi", "REPO": "lordsayur/local-coop-games" }
 }

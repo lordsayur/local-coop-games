@@ -1,3 +1,4 @@
+import { feedbackButton } from "./feedback";
 import { games } from "./games";
 import { host } from "./host";
 import { CODE_RE, join } from "./join";
@@ -18,7 +19,8 @@ if (!app || !bar) throw new Error("Missing #app or .topbar element");
 // link, sound and theme switches. A game can put its title in `.crumb` and a button in `.slot`.
 let cleanup = () => {};
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-bar.querySelector("nav")!.append(muteButton(), themeButton()); // sound: the big screen only (CSS hides it elsewhere)
+const where = () => (bar.dataset.route === "host" ? `big screen, ${location.hash.split("/")[2]}` : `${bar.dataset.route} page`);
+bar.querySelector("nav")!.append(feedbackButton(where), muteButton(), themeButton()); // sound: the big screen only (CSS hides it elsewhere)
 
 function route() {
   cleanup();

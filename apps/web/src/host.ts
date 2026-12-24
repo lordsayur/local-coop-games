@@ -1,4 +1,5 @@
 import QRCode from "qrcode";
+import { closeFeedback } from "./feedback";
 import type { Cleanup, Game, Options, Result } from "./games";
 import { newSession, peerSpec, Room, type Player } from "./net";
 import { onLan } from "./relay";
@@ -58,6 +59,7 @@ export function host(app: HTMLElement, game: Game, rerun: () => void): Cleanup {
   const mount = (k: "lobby" | "play") => {
     if (k === kind) return;
     kind = k;
+    if (k === "play") closeFeedback();
     view();
     room.onJoin = () => {};
     room.onInput = () => {};

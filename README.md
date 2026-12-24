@@ -69,6 +69,11 @@ apps/web/    Vite + TypeScript frontend
 
 See [AGENTS.md](AGENTS.md) for agent and contributor conventions.
 
+## Feedback, suggestions and bugs
+
+Press 💬 in the app, on the big screen or on the phone controller: the message becomes a public
+[GitHub issue](https://github.com/lordsayur/local-coop-games/issues), no account needed. Or open one there yourself.
+
 ## Offline desktop app
 
 For a WiFi with no internet, download the desktop app from the repository's Releases page (Linux

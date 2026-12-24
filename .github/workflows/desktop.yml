@@ -20,6 +20,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_RELAY: ${{ vars.VITE_RELAY }} # only for the feedback form: the app's controllers never use it
       - run: npx electron-builder --publish always
         working-directory: apps/desktop
         env:

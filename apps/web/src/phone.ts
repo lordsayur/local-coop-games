@@ -1,3 +1,4 @@
+import { closeFeedback, feedbackButton } from "./feedback";
 import { games, type Cleanup, type Game } from "./games";
 import { joinRoom, type Link, type PhoneState, type Status, type Welcome } from "./net";
 
@@ -19,6 +20,9 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
   const unready = app.querySelector<HTMLButtonElement>(".unready")!;
   const deck = app.querySelector<HTMLElement>(".deck")!;
   const zones = { left: deck.querySelector<HTMLElement>(".left")!, mid: deck.querySelector<HTMLElement>(".mid")!, right: deck.querySelector<HTMLElement>(".right")! };
+  // away while playing (a stray thumb); there for the lobby, the summary and every dead end
+  const fb = feedbackButton(() => `phone controller, ${game?.id ?? "not joined"}`);
+  button.before(fb);
   // everything a controller or message put on the deck
   const clearDeck = () => Object.values(zones).forEach((z) => z.replaceChildren());
 
@@ -42,6 +46,7 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
     view();
     view = () => {};
     kind = "";
+    fb.hidden = false;
     deck.style.opacity = "1";
     clearDeck();
     button.hidden = unready.hidden = true; // the name stays editable even when the session is over
@@ -58,6 +63,7 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
   const onState = (s: PhoneState) => {
     title("connected");
     const gathering = s.phase === "lobby" || s.phase === "countdown";
+    fb.hidden = s.phase === "playing" && s.inRound;
     button.hidden = !gathering || s.ready;
     unready.hidden = !gathering || !s.ready;
     if (gathering && s.ready) titleEl.textContent = s.phase === "countdown" ? `Starting in ${s.secs}…` : "Waiting for the others…";
@@ -70,6 +76,7 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
     if (k === kind) return;
     const was = kind;
     kind = k;
+    if (k === "play") closeFeedback();
     if (game && link && ((was === "lobby" && k === "play") || (was === "play" && k === "lobby")) && game.lobby?.controller === game.play.controller) {
       // the same pad: keep it, so a thumb already on the stick goes on working; only the last view's words and colour go
       deck.querySelectorAll<HTMLElement>(".pad-btn").forEach((b) => (b.textContent = b.dataset.label ?? ""));
@@ -115,7 +122,7 @@ export function phone(app: HTMLElement, roomCode: string): Cleanup {
     wantFull = false; // whoever leaves full screen is not dragged back by every tap, only by Ready
     document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(lockLandscape, () => {});
   };
-  const tapped = (e: Event) => !(e.target as Element).closest(".who") && full();
+  const tapped = (e: Event) => !(e.target as Element).closest(".who, .fb") && full();
   const noMenu = (e: Event) => e.target !== input && e.preventDefault(); // a long press is playing, not a menu
   app.addEventListener("pointerup", tapped);
   app.addEventListener("contextmenu", noMenu);
